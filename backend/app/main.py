@@ -90,6 +90,7 @@ ALLOWED_ORIGINS = {
     "http://127.0.0.1:8000",
     "http://localhost:7860",
     "http://127.0.0.1:7860",
+    "https://cabin-translate.onrender.com",
 }
 
 MAX_WS_PER_IP = 3
