@@ -1,4 +1,4 @@
-// Cabin Translate Studio — WebSocket Audio Streamer + Adaptive Pacing TTS Player
+// Cabin Translate — Minimalist Web Studio (Light/Dark + Direct Edge + 2-Way + Summary)
 
 const TARGET_SAMPLE_RATE = 16000;
 
@@ -12,7 +12,21 @@ const el = {
   btnStop: document.getElementById("btn-stop"),
   btnReset: document.getElementById("btn-reset"),
   btnSummarize: document.getElementById("btn-summarize"),
+  btnSummarizeFooter: document.getElementById("btn-summarize-footer"),
+  btnCopyTranscript: document.getElementById("btn-copy-transcript"),
   btnExport: document.getElementById("btn-export"),
+  btnTheme: document.getElementById("btn-theme"),
+  iconMoon: document.getElementById("icon-moon"),
+  iconSun: document.getElementById("icon-sun"),
+  btnSettings: document.getElementById("btn-settings"),
+  btnCloseSettings: document.getElementById("btn-close-settings"),
+  btnDoneSettings: document.getElementById("btn-done-settings"),
+  modalSettings: document.getElementById("modal-settings"),
+  btnTwoWayToggle: document.getElementById("btn-twoway-toggle"),
+  btnCloseTwoWay: document.getElementById("btn-close-twoway"),
+  twoWayDrawer: document.getElementById("twoway-drawer"),
+  chkTelemetry: document.getElementById("chk-telemetry"),
+  metricsStrip: document.getElementById("metrics-strip"),
   selTgtLang: document.getElementById("sel-tgt-lang"),
   selMode: document.getElementById("sel-mode"),
   selVoice: document.getElementById("sel-voice"),
@@ -42,6 +56,61 @@ const el = {
   segCount: document.getElementById("seg-count"),
 };
 
+// === Light / Matte Dark Theme ===
+function applyTheme(theme) {
+  const mode = theme === "dark" ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", mode);
+  localStorage.setItem("cabin_theme", mode);
+  el.iconMoon?.classList.toggle("hidden", mode === "dark");
+  el.iconSun?.classList.toggle("hidden", mode !== "dark");
+}
+
+applyTheme(localStorage.getItem("cabin_theme") || "light");
+
+el.btnTheme?.addEventListener("click", () => {
+  const cur = document.documentElement.getAttribute("data-theme") || "light";
+  applyTheme(cur === "dark" ? "light" : "dark");
+});
+
+// === Settings Modal & Drawers ===
+function setSettingsOpen(open) {
+  el.modalSettings?.classList.toggle("hidden", !open);
+}
+
+el.btnSettings?.addEventListener("click", () => setSettingsOpen(true));
+el.btnCloseSettings?.addEventListener("click", () => setSettingsOpen(false));
+el.btnDoneSettings?.addEventListener("click", () => setSettingsOpen(false));
+el.modalSettings?.addEventListener("click", (e) => {
+  if (e.target === el.modalSettings) setSettingsOpen(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") setSettingsOpen(false);
+});
+
+el.btnTwoWayToggle?.addEventListener("click", () => {
+  const willShow = el.twoWayDrawer?.classList.contains("hidden");
+  el.twoWayDrawer?.classList.toggle("hidden", !willShow);
+  el.btnTwoWayToggle.classList.toggle("active", Boolean(willShow));
+});
+
+el.btnCloseTwoWay?.addEventListener("click", () => {
+  el.twoWayDrawer?.classList.add("hidden");
+  el.btnTwoWayToggle?.classList.remove("active");
+});
+
+function applyTelemetryPref(enabled) {
+  document.body.classList.toggle("show-telemetry", Boolean(enabled));
+  el.metricsStrip?.classList.toggle("hidden", !enabled);
+  if (el.chkTelemetry) el.chkTelemetry.checked = Boolean(enabled);
+  localStorage.setItem("cabin_show_telemetry", enabled ? "1" : "0");
+}
+
+applyTelemetryPref(localStorage.getItem("cabin_show_telemetry") === "1");
+el.chkTelemetry?.addEventListener("change", () => {
+  applyTelemetryPref(el.chkTelemetry.checked);
+});
+
+// === Audio & WebSocket State ===
 let ws = null;
 let directEdgeActive = false;
 let directInBuf = [];
@@ -73,7 +142,7 @@ let activeCaptureMode = null;
 const experimentRows = [];
 
 // === Adaptive Pacing TTS Audio Queue (Cascaded) + Zero-Gap 24kHz PCM Streamer (Live E2E) ===
-const ttsQueue = []; // { url, durationSec, segmentId }
+const ttsQueue = [];
 let isPlayingAudio = false;
 let currentAudio = null;
 let currentRemainingSec = 0;
@@ -152,7 +221,7 @@ function updatePacingHUD() {
   if (currentAudio) {
     currentAudio.playbackRate = speed;
   }
-  if (ws && ws.readyState === WebSocket.OPEN && mode !== lastPacingModeSent) {
+  if (ws && ws.readyState === WebSocket.OPEN && !directEdgeActive && mode !== lastPacingModeSent) {
     lastPacingModeSent = mode;
     ws.send(JSON.stringify({ type: "pacing", pacing_mode: mode, queue_duration_sec: qDur }));
   }
@@ -185,12 +254,10 @@ async function enqueueTtsAudio(base64Audio, segmentId, audioMime = "audio/wav") 
   const blob = new Blob([bytes], { type: audioMime });
   const url = URL.createObjectURL(blob);
 
-  // Accurate duration estimate: 22.05kHz 16-bit mono WAV (~44.1KB/s) vs MP3 (~6KB/s)
   const bytesPerSec = audioMime.includes("wav") ? 44100 : 6000;
   const estDuration = Math.max(0.6, bytes.length / bytesPerSec);
   ttsQueue.push({ url, durationSec: estDuration, segmentId });
 
-  // Drop stale items if adaptive pacing is enabled and queue > 10s
   if (el.chkPacing.checked) {
     while (getQueuedDurationSec() > 10.0 && ttsQueue.length > 2) {
       const dropped = ttsQueue.shift();
@@ -276,28 +343,6 @@ function showBanner(msg) {
   el.banner.classList.remove("hidden");
 }
 
-const LANG_FLAGS = {
-  auto: "🌐",
-  vi: "🇻🇳",
-  en: "🇬🇧",
-  "zh-Hans": "🇨🇳",
-  "zh-Hant": "🇹🇼",
-  zh: "🇨🇳",
-  ja: "🇯🇵",
-  ko: "🇰🇷",
-  fr: "🇫🇷",
-  de: "🇩🇪",
-  es: "🇪🇸",
-  ru: "🇷🇺",
-  th: "🇹🇭",
-  id: "🇮🇩",
-  "pt-BR": "🇧🇷",
-  "pt-PT": "🇵🇹",
-  it: "🇮🇹",
-  ar: "🇸🇦",
-  hi: "🇮🇳",
-};
-
 function syncVoiceOptionsForTargetLang() {
   const isVi = el.selTgtLang.value === "vi";
   for (const opt of el.selVoice.options) {
@@ -341,17 +386,18 @@ function appendSegmentLog(evt) {
   });
   el.segCount.textContent = `${experimentRows.length} đoạn`;
 
-  const srcFlag = LANG_FLAGS[evt.source_lang || "auto"] || "🌐";
-  const tgtFlag = LANG_FLAGS[evt.target_lang || el.selTgtLang.value] || "🌐";
-  const card = document.createElement("div");
+  const card = document.createElement("article");
   card.className = "seg-item";
+  const srcLine = evt.source_en && !String(evt.source_en).startsWith("(Audio")
+    ? `<div class="seg-en">${escapeHtml(evt.source_en)}</div>`
+    : "";
   card.innerHTML = `
+    <div class="seg-vi">${escapeHtml(evt.target_vi)}</div>
+    ${srcLine}
     <div class="seg-meta">
-      <span>#${evt.segment_id} • ${evt.translator_backend} • voice: <strong>${evt.tts_voice_used || el.selVoice.value}</strong> • mode: <strong>${evt.pacing_mode_used}</strong></span>
-      <span>ASR ${Math.round(m.asr_ms || 0)}ms | Dịch ${Math.round(m.translate_ms || 0)}ms | TTS ${Math.round(m.tts_ms || 0)}ms | Tổng <strong>${Math.round(m.total_ms || 0)}ms</strong></span>
+      <span>#${evt.segment_id} · ${escapeHtml(evt.translator_backend || "live")} · ${escapeHtml(evt.pacing_mode_used || "normal")}</span>
+      <span>ASR ${Math.round(m.asr_ms || 0)}ms · Dịch ${Math.round(m.translate_ms || 0)}ms · TTS ${Math.round(m.tts_ms || 0)}ms · Tổng ${Math.round(m.total_ms || 0)}ms</span>
     </div>
-    <div class="seg-en">${srcFlag} ${escapeHtml(evt.source_en)}</div>
-    <div class="seg-vi">${tgtFlag} ${escapeHtml(evt.target_vi)}</div>
   `;
   el.logList.prepend(card);
 }
@@ -417,8 +463,8 @@ function flushDirectTranscript() {
     source_lang: "auto",
     target_lang: el.selTgtLang.value,
     source_en: src || "(Audio trực tiếp)",
-    target_vi: tgt || "(Đang phát giọng Direct Edge)",
-    translator_backend: "⚡ google-edge-direct",
+    target_vi: tgt || "(Đang phát thuyết minh)",
+    translator_backend: "google-edge",
     tts_voice_used: el.selVoice.value,
     pacing_mode_used: "direct_edge",
     metrics: { asr_ms: 0, translate_ms: lat, tts_ms: 0, total_ms: lat },
@@ -507,6 +553,17 @@ async function openDirectEdgeSocket(targetLang, voice, speakerMode, glossary, on
   });
 }
 
+function setRunningUi(running, statusLabel) {
+  el.btnTab.disabled = running;
+  el.btnMic.disabled = running;
+  el.btnTab.classList.toggle("hidden", running);
+  el.btnMic.classList.toggle("hidden", running);
+  el.btnStop.disabled = !running;
+  el.btnStop.classList.toggle("hidden", !running);
+  el.badgeConn.textContent = statusLabel;
+  el.badgeConn.className = running ? "status-pill badge-on" : "status-pill badge-off";
+}
+
 function startAudioPipeline(mode) {
   audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   audioCtx.resume().catch(() => {});
@@ -568,7 +625,7 @@ async function startCapture(mode) {
       mediaStream.getVideoTracks().forEach((t) => t.stop());
       if (mediaStream.getAudioTracks().length === 0) {
         stopCapture();
-        showBanner("⚠️ Bạn chưa bật nút 'Chia sẻ âm thanh của tab' (Share tab audio). Hãy thử lại và tick chọn chia sẻ âm thanh nhé!");
+        showBanner("Bạn chưa bật tùy chọn 'Chia sẻ âm thanh của tab' (Share tab audio). Hãy thử lại và bật tùy chọn đó.");
         return;
       }
     } else {
@@ -581,11 +638,10 @@ async function startCapture(mode) {
 
   mediaStream.getAudioTracks()[0].onended = () => stopCapture();
 
-  // Tier 3: Try Direct-to-Edge via Ephemeral Token when in E2E mode & toggle enabled
   const wantDirect = el.selMode.value === "live_e2e" && el.chkDirectEdge?.checked;
   if (wantDirect) {
     try {
-      el.badgeConn.textContent = "Đang cấp vé Edge...";
+      el.badgeConn.textContent = "Đang kết nối...";
       const { voice, speakerMode } = resolveVoiceAndSpeaker();
       ws = await openDirectEdgeSocket(
         el.selTgtLang.value,
@@ -615,17 +671,12 @@ async function startCapture(mode) {
         () => stopCapture(),
       );
       directEdgeActive = true;
-      el.badgeConn.textContent = mode === "tab" ? "⚡ Tab → Google Edge" : "⚡ Mic → Google Edge";
-      el.badgeConn.className = "badge badge-on";
-      el.badgeMt.textContent = "MT: ⚡ Ephemeral Direct Edge";
-      el.btnTab.disabled = true;
-      el.btnMic.disabled = true;
-      el.btnStop.disabled = false;
+      setRunningUi(true, mode === "tab" ? "Đang dịch Tab" : "Đang dịch Micro");
+      el.badgeMt.textContent = "MT: Google Edge";
       startAudioPipeline(mode);
       return;
     } catch (err) {
-      console.warn("Direct Edge failed, falling back to Cloud Relay:", err.message);
-      showBanner("ℹ️ Chuyển mượt sang kết nối Cloud Relay (/ws/cabin)...");
+      console.warn("Direct Edge fallback to Relay:", err.message);
     }
   }
 
@@ -633,11 +684,7 @@ async function startCapture(mode) {
   ws = new WebSocket(`${wsProto}://${location.host}/ws/cabin`);
 
   ws.onopen = () => {
-    el.badgeConn.textContent = mode === "tab" ? "Đang dịch Tab" : "Đang dịch Micro";
-    el.badgeConn.className = "badge badge-on";
-    el.btnTab.disabled = true;
-    el.btnMic.disabled = true;
-    el.btnStop.disabled = false;
+    setRunningUi(true, mode === "tab" ? "Đang dịch Tab" : "Đang dịch Micro");
     sendConfig();
     startAudioPipeline(mode);
   };
@@ -657,7 +704,7 @@ async function startCapture(mode) {
       el.badgeMt.textContent = "MT: gemini-4-live-translate";
       showBanner("");
     } else if (data.type === "warning" || data.type === "error") {
-      showBanner(`⚠️ [${data.code}] ${data.message}`);
+      showBanner(data.message || "Có sự cố kết nối âm thanh.");
     }
   };
 
@@ -672,32 +719,17 @@ function stopCapture() {
   directOutBuf = [];
   directSpeechOnsetTs = 0;
   directFirstAudioMs = 0;
-  if (scriptNode) {
-    scriptNode.disconnect();
-    scriptNode = null;
-  }
-  if (sourceNode) {
-    sourceNode.disconnect();
-    sourceNode = null;
-  }
-  if (muteGainNode) {
-    muteGainNode.disconnect();
-    muteGainNode = null;
-  }
-  if (duckGainNode) {
-    duckGainNode.disconnect();
-    duckGainNode = null;
-  }
+  if (scriptNode) { scriptNode.disconnect(); scriptNode = null; }
+  if (sourceNode) { sourceNode.disconnect(); sourceNode = null; }
+  if (muteGainNode) { muteGainNode.disconnect(); muteGainNode = null; }
+  if (duckGainNode) { duckGainNode.disconnect(); duckGainNode = null; }
   if (liveOutCtx) {
     liveOutCtx.close().catch(() => {});
     liveOutCtx = null;
     liveNextPlayTime = 0;
   }
   activeCaptureMode = null;
-  if (audioCtx) {
-    audioCtx.close().catch(() => {});
-    audioCtx = null;
-  }
+  if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
   if (mediaStream) {
     mediaStream.getTracks().forEach((t) => t.stop());
     mediaStream = null;
@@ -713,21 +745,20 @@ function stopCapture() {
   }
   directEdgeActive = false;
   el.vuBar.style.width = "0%";
-  el.badgeConn.textContent = "Đã dừng";
-  el.badgeConn.className = "badge badge-off";
-  el.btnTab.disabled = false;
-  el.btnMic.disabled = false;
-  el.btnStop.disabled = true;
+  setRunningUi(false, "Sẵn sàng");
 }
 
 // === Event Bindings ===
 el.btnTab.addEventListener("click", () => startCapture("tab"));
 el.btnMic.addEventListener("click", () => startCapture("mic"));
 el.btnStop.addEventListener("click", () => stopCapture());
+
 el.selTgtLang.addEventListener("change", () => {
+  localStorage.setItem("cabin_target_lang", el.selTgtLang.value);
   syncVoiceOptionsForTargetLang();
   sendConfig();
 });
+
 el.selMode.addEventListener("change", () => {
   if (el.selMode.value === "live_e2e") {
     el.selVoice.value = "live:clone";
@@ -736,7 +767,9 @@ el.selMode.addEventListener("change", () => {
   }
   sendConfig();
 });
+
 el.selVoice.addEventListener("change", sendConfig);
+
 if (el.txtGlossary) {
   el.txtGlossary.value = localStorage.getItem("cabin_glossary") || "";
   el.txtGlossary.addEventListener("change", () => {
@@ -744,15 +777,18 @@ if (el.txtGlossary) {
     sendConfig();
   });
 }
+
 el.rngOrigVol.addEventListener("input", () => {
   el.lblOrigVol.textContent = `${el.rngOrigVol.value}%`;
   updateDuckingGain();
 });
+
 el.chkPacing.addEventListener("change", () => {
   sendConfig();
   updatePacingHUD();
 });
-// === Tier 2: Bi-Directional Reverse Mic (You speak -> Partner's Language) ===
+
+// === Tier 2: Bi-Directional Reverse Mic ===
 function flushReverseTranscript() {
   if (revFlushTimer) { clearTimeout(revFlushTimer); revFlushTimer = null; }
   const src = revInBuf.join("").trim();
@@ -765,9 +801,9 @@ function flushReverseTranscript() {
     segment_id: directSegId,
     source_lang: "auto",
     target_lang: el.selPartnerLang.value,
-    source_en: `🗣️ [Bạn]: ${src || "(Micro)"}`,
-    target_vi: `🔊 [→ Đối phương]: ${tgt || "(Đang phát giọng dịch ngược)"}`,
-    translator_backend: revDirectEdge ? "⚡ 2-way-edge" : "2-way-relay",
+    source_en: `Bạn: ${src || "(Micro)"}`,
+    target_vi: `→ Đối phương: ${tgt || "(Đang phát giọng dịch ngược)"}`,
+    translator_backend: revDirectEdge ? "2-way-edge" : "2-way-relay",
     tts_voice_used: "live:clone",
     pacing_mode_used: "2way",
     metrics: { asr_ms: 0, translate_ms: 1200, tts_ms: 0, total_ms: 1200 },
@@ -783,18 +819,15 @@ function stopReverseMic() {
   if (revMute) { try { revMute.disconnect(); } catch {} revMute = null; }
   if (revCtx) { revCtx.close().catch(() => {}); revCtx = null; }
   if (revStream) { revStream.getTracks().forEach((t) => t.stop()); revStream = null; }
-  if (revWs) {
-    try { revWs.close(); } catch {}
-    revWs = null;
-  }
+  if (revWs) { try { revWs.close(); } catch {} revWs = null; }
   revDirectEdge = false;
   if (el.btnReverseMic) {
     el.btnReverseMic.classList.remove("active");
-    el.btnReverseMic.textContent = "🗣️ Nói dịch ngược → Đối phương";
+    el.btnReverseMic.textContent = "Nói dịch ngược cho đối phương";
   }
   if (el.badgeReverse) {
     el.badgeReverse.textContent = "Chiều ngược: Tắt";
-    el.badgeReverse.className = "badge badge-off";
+    el.badgeReverse.className = "status-pill badge-off";
   }
 }
 
@@ -881,8 +914,8 @@ async function toggleReverseMic() {
       else if (data.type === "live_transcript") {
         appendSegmentLog({
           ...data,
-          source_en: `🗣️ [Bạn]: ${data.source_en}`,
-          target_vi: `🔊 [→ Đối phương]: ${data.target_vi}`,
+          source_en: `Bạn: ${data.source_en}`,
+          target_vi: `→ Đối phương: ${data.target_vi}`,
         });
       }
     };
@@ -890,24 +923,25 @@ async function toggleReverseMic() {
   }
 
   el.btnReverseMic.classList.add("active");
-  el.btnReverseMic.textContent = "⏹ Dừng nói dịch ngược";
-  el.badgeReverse.textContent = `🗣️ Đang dịch ngược → ${partnerLang.toUpperCase()}`;
-  el.badgeReverse.className = "badge badge-on";
+  el.btnReverseMic.textContent = "Dừng nói dịch ngược";
+  el.badgeReverse.textContent = `Đang dịch → ${partnerLang.toUpperCase()}`;
+  el.badgeReverse.className = "status-pill badge-on";
 }
 
 el.btnReverseMic?.addEventListener("click", toggleReverseMic);
 
-el.btnReset.addEventListener("click", () => {
-  if (ws && ws.readyState === WebSocket.OPEN) {
+el.btnReset?.addEventListener("click", () => {
+  if (ws && ws.readyState === WebSocket.OPEN && !directEdgeActive) {
     ws.send(JSON.stringify({ type: "reset" }));
   }
+  setSettingsOpen(false);
 });
 
-el.btnQuick.addEventListener("click", async () => {
+// === Quick Text Translate (inline footer input + Enter) ===
+async function runQuickTranslate() {
   const text = el.txtQuick.value.trim();
   if (!text) return;
   el.btnQuick.disabled = true;
-  el.btnQuick.textContent = "Đang dịch...";
   try {
     const res = await fetch("/api/test-text", {
       method: "POST",
@@ -922,26 +956,55 @@ el.btnQuick.addEventListener("click", async () => {
       }),
     });
     const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
     appendSegmentLog(data);
     enqueueTtsAudio(data.audio_b64, data.segment_id, data.audio_mime || "audio/wav");
+    el.txtQuick.value = "";
   } catch (err) {
-    showBanner(`Lỗi test nhanh: ${err.message}`);
+    showBanner(`Lỗi dịch thử: ${err.message}`);
   } finally {
     el.btnQuick.disabled = false;
-    el.btnQuick.textContent = "Dịch & Đọc ngay";
+  }
+}
+
+el.btnQuick?.addEventListener("click", runQuickTranslate);
+el.txtQuick?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    runQuickTranslate();
+  }
+});
+
+// === Copy Transcript & Summarize ===
+el.btnCopyTranscript?.addEventListener("click", async () => {
+  if (experimentRows.length === 0) {
+    showBanner("Chưa có phụ đề nào để sao chép.");
+    return;
+  }
+  const text = experimentRows
+    .map((r) => (r.source_en && !String(r.source_en).startsWith("(Audio") ? `${r.target_vi}\n${r.source_en}` : r.target_vi))
+    .join("\n\n");
+  try {
+    await navigator.clipboard.writeText(text);
+    el.btnCopyTranscript.textContent = "Đã sao chép";
+    setTimeout(() => (el.btnCopyTranscript.textContent = "Sao chép"), 1600);
+  } catch {
+    showBanner("Không thể tự động sao chép vào clipboard.");
   }
 });
 
 let lastSummaryPlainText = "";
 
-el.btnSummarize?.addEventListener("click", async () => {
+async function runSummarize() {
   if (experimentRows.length === 0) {
-    showBanner("Chưa có phụ đề nào trong phiên này để AI tóm tắt. Hãy dịch ít nhất vài câu trước nhé!");
+    showBanner("Chưa có phụ đề nào trong phiên này để tóm tắt. Hãy dịch vài câu trước.");
     return;
   }
   showBanner("");
-  el.btnSummarize.disabled = true;
-  el.btnSummarize.textContent = "⏳ Đang tóm tắt...";
+  if (el.btnSummarize) {
+    el.btnSummarize.disabled = true;
+    el.btnSummarize.textContent = "Đang tóm tắt...";
+  }
   try {
     const res = await fetch("/api/summarize", {
       method: "POST",
@@ -960,12 +1023,12 @@ el.btnSummarize?.addEventListener("click", async () => {
       throw new Error(err.detail || `HTTP ${res.status}`);
     }
     const data = await res.json();
-    el.summaryTitle.textContent = `✨ ${data.title} (${data.segment_count} đoạn)`;
+    el.summaryTitle.textContent = `${data.title} (${data.segment_count} đoạn)`;
     const pointsHtml = (data.summary_points || [])
       .map((p) => `<li>${escapeHtml(p)}</li>`)
       .join("");
     const vocabHtml = (data.vocabulary || []).length
-      ? `<div><strong>📚 Từ vựng &amp; thuật ngữ đáng chú ý:</strong></div>
+      ? `<div><strong>Từ vựng &amp; thuật ngữ chính</strong></div>
          <div class="vocab-grid">
            ${data.vocabulary
              .map(
@@ -977,38 +1040,43 @@ el.btnSummarize?.addEventListener("click", async () => {
              .join("")}
          </div>`
       : "";
-    el.summaryBody.innerHTML = `<div><strong>📌 Ý chính:</strong></div><ul>${pointsHtml}</ul>${vocabHtml}`;
+    el.summaryBody.innerHTML = `<div><strong>Ý chính</strong></div><ul>${pointsHtml}</ul>${vocabHtml}`;
     el.summaryPanel.classList.remove("hidden");
 
     const lines = [
-      `✨ ${data.title}`,
+      data.title,
       "",
-      "📌 Ý chính:",
+      "Ý chính:",
       ...(data.summary_points || []).map((p) => `- ${p}`),
     ];
     if ((data.vocabulary || []).length) {
-      lines.push("", "📚 Từ vựng & thuật ngữ:");
+      lines.push("", "Từ vựng & thuật ngữ:");
       data.vocabulary.forEach((v) =>
         lines.push(`- ${v.term}: ${v.meaning}${v.note ? ` (${v.note})` : ""}`)
       );
     }
     lastSummaryPlainText = lines.join("\n");
   } catch (err) {
-    showBanner(`Lỗi tóm tắt AI: ${err.message}`);
+    showBanner(`Lỗi tóm tắt: ${err.message}`);
   } finally {
-    el.btnSummarize.disabled = false;
-    el.btnSummarize.textContent = "✨ Tóm tắt AI & Từ vựng";
+    if (el.btnSummarize) {
+      el.btnSummarize.disabled = false;
+      el.btnSummarize.textContent = "Tóm tắt";
+    }
   }
-});
+}
+
+el.btnSummarize?.addEventListener("click", runSummarize);
+el.btnSummarizeFooter?.addEventListener("click", runSummarize);
 
 el.btnCopySummary?.addEventListener("click", async () => {
   if (!lastSummaryPlainText) return;
   try {
     await navigator.clipboard.writeText(lastSummaryPlainText);
-    el.btnCopySummary.textContent = "✅ Đã chép";
-    setTimeout(() => (el.btnCopySummary.textContent = "📋 Sao chép"), 1600);
+    el.btnCopySummary.textContent = "Đã chép";
+    setTimeout(() => (el.btnCopySummary.textContent = "Sao chép"), 1600);
   } catch {
-    showBanner("Không thể tự động sao chép vào clipboard trên trình duyệt này.");
+    showBanner("Không thể tự động sao chép vào clipboard.");
   }
 });
 
@@ -1016,7 +1084,7 @@ el.btnCloseSummary?.addEventListener("click", () => {
   el.summaryPanel.classList.add("hidden");
 });
 
-el.btnExport.addEventListener("click", () => {
+el.btnExport?.addEventListener("click", () => {
   if (experimentRows.length === 0) {
     showBanner("Chưa có dữ liệu đoạn dịch nào để xuất CSV.");
     return;
@@ -1035,7 +1103,7 @@ el.btnExport.addEventListener("click", () => {
   a.click();
 });
 
-// Load server info & dynamically populate all 78 target languages on startup
+// === Load Server Info & All 78 Official Output Languages ===
 function populateTargetLanguages(langMap) {
   if (!langMap || typeof langMap !== "object") return;
   const entries = Object.entries(langMap);
@@ -1046,15 +1114,14 @@ function populateTargetLanguages(langMap) {
 
   const popularCount = 17;
   const popGroup = document.createElement("optgroup");
-  popGroup.label = "⭐ Phổ biến";
+  popGroup.label = "Phổ biến";
   const allGroup = document.createElement("optgroup");
-  allGroup.label = `🌐 Tất cả (${entries.length} ngôn ngữ)`;
+  allGroup.label = `Tất cả (${entries.length} ngôn ngữ)`;
 
   entries.forEach(([code, name], idx) => {
     const opt = document.createElement("option");
     opt.value = code;
-    const flag = LANG_FLAGS[code] ? `${LANG_FLAGS[code]} ` : "🌐 ";
-    opt.textContent = `${flag}${name}`;
+    opt.textContent = name;
     if (idx < popularCount) {
       popGroup.appendChild(opt);
     } else {
@@ -1069,7 +1136,6 @@ function populateTargetLanguages(langMap) {
   el.selTgtLang.value = langMap[saved] ? saved : "vi";
   syncVoiceOptionsForTargetLang();
 
-  // Also populate all 78 languages in the 2-way Partner Language dropdown
   if (el.selPartnerLang) {
     const savedPartner = localStorage.getItem("cabin_partner_lang") || "en";
     el.selPartnerLang.innerHTML = el.selTgtLang.innerHTML;
@@ -1081,10 +1147,6 @@ el.selPartnerLang?.addEventListener("change", () => {
   localStorage.setItem("cabin_partner_lang", el.selPartnerLang.value);
 });
 
-el.selTgtLang.addEventListener("change", () => {
-  localStorage.setItem("cabin_target_lang", el.selTgtLang.value);
-});
-
 async function initServerInfo() {
   try {
     const res = await fetch("/api/info");
@@ -1094,11 +1156,8 @@ async function initServerInfo() {
     }
     el.badgeAsr.textContent = `ASR: ${info.asr_model} (${info.asr_device})`;
     el.badgeMt.textContent = `MT: ${info.translator_backend}`;
-    if (info.translator_backend === "free-fallback") {
-      showBanner("ℹ️ Đang chạy chế độ dịch dự phòng không cần API key. Thêm GEMINI_API_KEY vào file .env để bật dịch Cabin hiểu ngữ cảnh (Gemini 3.5 Flash-Lite).");
-    }
   } catch {
-    el.badgeConn.textContent = "Server offline";
+    el.badgeConn.textContent = "Offline";
   }
 }
 

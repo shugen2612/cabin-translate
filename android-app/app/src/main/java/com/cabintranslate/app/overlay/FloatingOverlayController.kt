@@ -12,6 +12,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import com.cabintranslate.app.R
 import com.cabintranslate.app.model.CabinLanguages
 import com.cabintranslate.app.model.CabinPrefs
@@ -26,9 +27,8 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
- * Compact Draggable Floating Overlay HUD shown over Chrome / YouTube / Coursera / any video app.
- * Supports Light/Dark DayNight theme matching, 1-tap Target Language cycle,
- * Pause/Resume, Mute, Collapse, Hide, Stop, and optional Telemetry.
+ * Discreet Draggable Live-Caption Overlay shown over YouTube / Chrome / Coursera / any video app.
+ * Uses a native-style matte dark surface for crisp legibility over video in both Light and Dark mode.
  */
 class FloatingOverlayController(
     private val context: Context,
@@ -132,18 +132,16 @@ class FloatingOverlayController(
 
         btnMute.setOnClickListener {
             val muted = onToggleMute()
-            btnMute.text = if (muted) "🔇" else "🔊"
+            btnMute.text = if (muted) "Im lặng" else "Tiếng"
         }
 
-        // Restore collapse state (e.g., after refreshTheme or re-show)
         val initialVis = if (isCollapsed) View.GONE else View.VISIBLE
         body.visibility = initialVis
         btnCollapse.text = if (isCollapsed) "+" else "—"
 
         btnCollapse.setOnClickListener {
             isCollapsed = !isCollapsed
-            val vis = if (isCollapsed) View.GONE else View.VISIBLE
-            body.visibility = vis
+            body.visibility = if (isCollapsed) View.GONE else View.VISIBLE
             btnCollapse.text = if (isCollapsed) "+" else "—"
         }
 
@@ -163,33 +161,32 @@ class FloatingOverlayController(
         rootView = view
         showTelemetry = CabinPrefs.load(context).showTelemetry
 
+        val greenColor = ContextCompat.getColor(themedCtx, R.color.accent_green)
+        val amberColor = ContextCompat.getColor(themedCtx, R.color.accent_amber)
+        val mutedColor = ContextCompat.getColor(themedCtx, R.color.overlay_muted)
+
         val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         scope = uiScope
         collectorJob = uiScope.launch {
             CabinStateBus.state.collectLatest { st ->
-                val dot = when {
-                    st.isPaused -> "⏸️"
-                    st.isConnected -> "🟢"
-                    else -> "🟡"
+                val dotColor = when {
+                    st.isPaused -> mutedColor
+                    st.isConnected -> greenColor
+                    else -> amberColor
                 }
-                val nextStatus = if (st.isPaused) {
-                    "$dot Tạm dừng"
-                } else {
-                    "$dot Cabin"
-                }
-                if (tvStatus.text != nextStatus) tvStatus.text = nextStatus
+                tvStatus.setTextColor(dotColor)
 
-                val nextLang = "→ ${CabinLanguages.shortBadge(st.activeTargetLang)}"
+                val nextLang = CabinLanguages.shortBadge(st.activeTargetLang)
                 if (btnCycleLang.text != nextLang) btnCycleLang.text = nextLang
 
                 val nextPause = if (st.isPaused) "▶" else "⏸"
                 if (btnPause.text != nextPause) btnPause.text = nextPause
 
-                val nextMute = if (st.isMuted) "🔇" else "🔊"
+                val nextMute = if (st.isMuted) "Im lặng" else "Tiếng"
                 if (btnMute.text != nextMute) btnMute.text = nextMute
 
                 val nextTarget = when {
-                    st.isPaused -> "Đang tạm dừng — chạm ▶ để dịch tiếp."
+                    st.isPaused -> "Đang tạm dừng"
                     st.warningText.isNotBlank() -> st.warningText
                     st.lastTargetText.isNotBlank() -> st.lastTargetText
                     else -> "Đang lắng nghe âm thanh video..."
@@ -202,11 +199,10 @@ class FloatingOverlayController(
                 if (showTech) {
                     val nextMeta = String.format(
                         Locale.US,
-                        "Trễ: %.0fms | %.2fx | Q: %.1fs (%s) | #%d",
+                        "Trễ: %.0fms · %.2fx · Q: %.1fs · #%d",
                         st.lastTotalMs,
                         st.playbackSpeed,
                         st.queueDurationSec,
-                        st.pacingMode,
                         st.segmentCount,
                     )
                     if (tvMeta.text != nextMeta) tvMeta.text = nextMeta

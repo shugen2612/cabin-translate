@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -11,10 +12,15 @@ import android.media.audiofx.AcousticEchoCanceler
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -36,10 +42,9 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Tier 2 Bi-Directional 2-Way Live Interpreter Screen (Meetings / Interviews / Travel):
- * - Turn 1 ("Nghe đối phương"): captures partner's voice via mic -> speaks your native language.
- * - Turn 2 ("Bạn nói"): captures your voice -> speaks partner's language aloud (78 languages).
- * - Uses Tier 3 Direct-to-Edge Ephemeral Token first, with seamless Cloud Relay fallback.
+ * Bi-Directional 2-Way Live Conversation Screen (Meetings / Interviews / Travel):
+ * - Clean flat chat bubbles (partner on left, user on right) in Light & Matte Dark mode.
+ * - Uses Direct-to-Edge Ephemeral Token first, with seamless Cloud Relay fallback.
  */
 class MeetingTwoWayActivity : AppCompatActivity() {
 
@@ -60,15 +65,13 @@ class MeetingTwoWayActivity : AppCompatActivity() {
     private var echoCanceler: AcousticEchoCanceler? = null
     private var micThread: Thread? = null
 
-    private val conversationLines = ArrayList<String>()
-
     private val micPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
             pendingDirection?.let { startTurn(it) }
         } else {
-            Toast.makeText(this, "Cần quyền Micro để dùng Dịch giao tiếp 2 chiều!", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Cần quyền Micro để dùng Hội thoại 2 chiều.", Toast.LENGTH_LONG).show()
         }
         pendingDirection = null
     }
@@ -88,7 +91,7 @@ class MeetingTwoWayActivity : AppCompatActivity() {
 
         binding.btnTwoWayBack.setOnClickListener { finish() }
 
-        binding.btnTwoWayMyLang.setOnClickListener {
+        binding.tvTwoWayMyLang.setOnClickListener {
             openLangPicker("Ngôn ngữ của bạn") { code ->
                 myLang = code
                 val cur = CabinPrefs.load(this)
@@ -98,7 +101,7 @@ class MeetingTwoWayActivity : AppCompatActivity() {
             }
         }
 
-        binding.btnTwoWayPartnerLang.setOnClickListener {
+        binding.tvTwoWayPartnerLang.setOnClickListener {
             openLangPicker("Ngôn ngữ đối phương") { code ->
                 partnerLang = code
                 val cur = CabinPrefs.load(this)
@@ -106,6 +109,16 @@ class MeetingTwoWayActivity : AppCompatActivity() {
                 refreshLangLabels()
                 if (activeDirection == "speak") startTurn("speak")
             }
+        }
+
+        binding.btnTwoWaySwap.setOnClickListener {
+            val prevMy = myLang
+            myLang = partnerLang
+            partnerLang = prevMy
+            val cur = CabinPrefs.load(this)
+            CabinPrefs.save(this, cur.copy(targetLang = myLang, partnerLang = partnerLang))
+            refreshLangLabels()
+            activeDirection?.let { startTurn(it) }
         }
 
         binding.btnListenPartner.setOnClickListener {
@@ -118,34 +131,30 @@ class MeetingTwoWayActivity : AppCompatActivity() {
     }
 
     private fun refreshLangLabels() {
-        val myObj = CabinLanguages.findByCode(myLang)
-        val partnerObj = CabinLanguages.findByCode(partnerLang)
-        binding.tvTwoWayMyLang.text = myObj.label
-        binding.tvTwoWayPartnerLang.text = partnerObj.label
+        binding.tvTwoWayMyLang.text = CabinLanguages.findByCode(myLang).shortName
+        binding.tvTwoWayPartnerLang.text = CabinLanguages.findByCode(partnerLang).shortName
         updateButtonsUi()
     }
 
     private fun updateButtonsUi() {
-        val myShort = CabinLanguages.shortBadge(myLang)
-        val partnerShort = CabinLanguages.shortBadge(partnerLang)
         val red = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.accent_red))
         val blue = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.accent_blue))
-        val green = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.accent_green))
+        val darkBtn = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.btn_secondary_dark))
 
         if (activeDirection == "listen") {
-            binding.btnListenPartner.text = "⏹ Dừng nghe đối phương"
+            binding.btnListenPartner.text = "Dừng nghe"
             binding.btnListenPartner.backgroundTintList = red
         } else {
-            binding.btnListenPartner.text = "👂 Nghe đối phương → dịch sang $myShort"
+            binding.btnListenPartner.text = "Đối phương nói"
             binding.btnListenPartner.backgroundTintList = blue
         }
 
         if (activeDirection == "speak") {
-            binding.btnSpeakToPartner.text = "⏹ Dừng nói"
+            binding.btnSpeakToPartner.text = "Dừng nói"
             binding.btnSpeakToPartner.backgroundTintList = red
         } else {
-            binding.btnSpeakToPartner.text = "🗣️ Bạn nói → dịch sang $partnerShort"
-            binding.btnSpeakToPartner.backgroundTintList = green
+            binding.btnSpeakToPartner.text = "Bạn nói"
+            binding.btnSpeakToPartner.backgroundTintList = darkBtn
         }
     }
 
@@ -159,7 +168,7 @@ class MeetingTwoWayActivity : AppCompatActivity() {
         lv.adapter = adapter
 
         val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle("🌐 $title (78 ngôn ngữ)")
+            .setTitle("$title (78)")
             .setView(view)
             .setNegativeButton("Đóng", null)
             .create()
@@ -194,18 +203,95 @@ class MeetingTwoWayActivity : AppCompatActivity() {
         startTurn(direction)
     }
 
-    private fun appendTurnLog(prefix: String, src: String, tgt: String) {
-        val line = buildString {
-            append(prefix).append("\n")
-            if (src.isNotBlank() && !src.startsWith("(Audio")) {
-                append("  Gốc: ").append(src).append("\n")
-            }
-            append("  Dịch: ").append(tgt)
-        }
-        conversationLines.add(line)
+    private fun dp(value: Int): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP,
+        value.toFloat(),
+        resources.displayMetrics,
+    ).toInt()
+
+    private fun appendTurnBubble(isUserSpeaking: Boolean, src: String, tgt: String) {
+        val cleanSrc = src.trim().takeUnless { it.startsWith("(Audio") }.orEmpty()
+        val cleanTgt = tgt.trim()
+        if (cleanSrc.isEmpty() && cleanTgt.isEmpty()) return
+
         runOnUiThread {
-            binding.tvTwoWayLog.text = conversationLines.joinToString("\n\n")
-            binding.svTwoWayLog.post { binding.svTwoWayLog.fullScroll(android.view.View.FOCUS_DOWN) }
+            binding.tvTwoWayEmpty.visibility = View.GONE
+
+            val row = LinearLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    bottomMargin = dp(10)
+                }
+                gravity = if (isUserSpeaking) Gravity.END else Gravity.START
+            }
+
+            val bubble = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(
+                    if (isUserSpeaking) R.drawable.bg_bubble_user else R.drawable.bg_bubble_partner
+                )
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                val maxW = (resources.displayMetrics.widthPixels * 0.78f).toInt()
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    if (isUserSpeaking) marginStart = dp(42) else marginEnd = dp(42)
+                }
+                minimumWidth = dp(96)
+                tag = maxW
+            }
+
+            val primaryColor = ContextCompat.getColor(this, R.color.text_primary)
+            val mutedColor = ContextCompat.getColor(this, R.color.text_muted)
+
+            if (!isUserSpeaking) {
+                // Partner bubble: subtle original on top, bold Vietnamese/user translation below
+                if (cleanSrc.isNotEmpty()) {
+                    bubble.addView(TextView(this).apply {
+                        text = cleanSrc
+                        setTextColor(mutedColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setTextIsSelectable(true)
+                    })
+                }
+                if (cleanTgt.isNotEmpty()) {
+                    bubble.addView(TextView(this).apply {
+                        text = cleanTgt
+                        setTextColor(primaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                        setTypeface(null, Typeface.BOLD)
+                        setTextIsSelectable(true)
+                        if (cleanSrc.isNotEmpty()) setPadding(0, dp(3), 0, 0)
+                    })
+                }
+            } else {
+                // User bubble: bold what you said on top, subtle partner translation below
+                if (cleanSrc.isNotEmpty()) {
+                    bubble.addView(TextView(this).apply {
+                        text = cleanSrc
+                        setTextColor(primaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                        setTypeface(null, Typeface.BOLD)
+                        setTextIsSelectable(true)
+                    })
+                }
+                if (cleanTgt.isNotEmpty()) {
+                    bubble.addView(TextView(this).apply {
+                        text = cleanTgt
+                        setTextColor(mutedColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setTextIsSelectable(true)
+                        if (cleanSrc.isNotEmpty()) setPadding(0, dp(3), 0, 0)
+                    })
+                }
+            }
+
+            row.addView(bubble)
+            binding.llTwoWayBubbles.addView(row)
+            binding.svTwoWayLog.post { binding.svTwoWayLog.fullScroll(View.FOCUS_DOWN) }
         }
     }
 
@@ -213,16 +299,17 @@ class MeetingTwoWayActivity : AppCompatActivity() {
         stopTurn()
         activeDirection = direction
         updateButtonsUi()
+        binding.pbTwoWayVu.visibility = View.VISIBLE
 
         val saved = CabinPrefs.load(this)
-        val outLang = if (direction == "listen") myLang else partnerLang
+        val isUserSpeaking = (direction == "speak")
+        val outLang = if (isUserSpeaking) partnerLang else myLang
         val turnCfg: CabinConfig = saved.copy(
             mode = "live_e2e",
             sourceLang = "auto",
             targetLang = outLang,
         )
-        val prefix = if (direction == "listen") "👤 Đối phương → Bạn" else "🗣️ Bạn → Đối phương"
-        binding.tvTwoWayStatus.text = "● Đang kết nối (${if (turnCfg.directEdgeEnabled) "Google Edge" else "Cloud Relay"})..."
+        binding.tvTwoWayStatus.text = "Đang kết nối..."
 
         val player = PcmStreamPlayer(this)
         player.adaptivePacingEnabled = saved.adaptivePacingEnabled
@@ -232,55 +319,55 @@ class MeetingTwoWayActivity : AppCompatActivity() {
             val dc = DirectGeminiLiveClient(
                 onConnected = {
                     runOnUiThread {
-                        binding.tvTwoWayStatus.text = "⚡ Đang dịch 2 chiều qua Google Edge → ${CabinLanguages.shortBadge(outLang)}"
+                        binding.tvTwoWayStatus.text = "Đang dịch sang ${CabinLanguages.findByCode(outLang).shortName}"
                     }
                     startMicCapture(useDirect = true)
                 },
                 onLiveAudio = { b64, _, _ -> player.enqueuePcmBase64(b64) },
                 onLiveTranscript = { seg ->
                     CabinHistoryStore.append(this, seg.sourceText, seg.targetText)
-                    appendTurnLog(prefix, seg.sourceText, seg.targetText)
+                    appendTurnBubble(isUserSpeaking, seg.sourceText, seg.targetText)
                 },
                 onFallbackToRelay = {
                     if (activeDirection == direction) {
-                        connectViaRelay(turnCfg, player, prefix, outLang)
+                        connectViaRelay(turnCfg, player, isUserSpeaking, outLang)
                     }
                 },
                 onDisconnected = { reason ->
-                    runOnUiThread { binding.tvTwoWayStatus.text = "● $reason" }
+                    runOnUiThread { binding.tvTwoWayStatus.text = reason }
                 },
             )
             directClient = dc
             dc.connect(turnCfg)
         } else {
-            connectViaRelay(turnCfg, player, prefix, outLang)
+            connectViaRelay(turnCfg, player, isUserSpeaking, outLang)
         }
     }
 
-    private fun connectViaRelay(cfg: CabinConfig, player: PcmStreamPlayer, prefix: String, outLang: String) {
+    private fun connectViaRelay(cfg: CabinConfig, player: PcmStreamPlayer, isUserSpeaking: Boolean, outLang: String) {
         directClient?.disconnect()
         directClient = null
         val rc = CabinWebSocketClient(
             onConnected = {
                 runOnUiThread {
-                    binding.tvTwoWayStatus.text = "🟢 Đang dịch 2 chiều qua Cloud Relay → ${CabinLanguages.shortBadge(outLang)}"
+                    binding.tvTwoWayStatus.text = "Đang dịch sang ${CabinLanguages.findByCode(outLang).shortName}"
                 }
                 startMicCapture(useDirect = false)
             },
             onSegment = { seg ->
                 CabinHistoryStore.append(this, seg.sourceText, seg.targetText)
-                appendTurnLog(prefix, seg.sourceText, seg.targetText)
+                appendTurnBubble(isUserSpeaking, seg.sourceText, seg.targetText)
             },
             onLiveAudio = { b64, _, _ -> player.enqueuePcmBase64(b64) },
             onLiveTranscript = { seg ->
                 CabinHistoryStore.append(this, seg.sourceText, seg.targetText)
-                appendTurnLog(prefix, seg.sourceText, seg.targetText)
+                appendTurnBubble(isUserSpeaking, seg.sourceText, seg.targetText)
             },
             onWarning = { _, msg ->
-                runOnUiThread { binding.tvTwoWayStatus.text = "⚠️ $msg" }
+                runOnUiThread { binding.tvTwoWayStatus.text = msg }
             },
             onDisconnected = { reason ->
-                runOnUiThread { binding.tvTwoWayStatus.text = "● $reason" }
+                runOnUiThread { binding.tvTwoWayStatus.text = reason }
             },
         )
         relayClient = rc
@@ -291,7 +378,7 @@ class MeetingTwoWayActivity : AppCompatActivity() {
     private fun startMicCapture(useDirect: Boolean) {
         stopMicCapture()
         val sampleRate = 16000
-        val chunkBytes = 3200 // 100ms PCM16 mono
+        val chunkBytes = 3200
         val minBuf = AudioRecord.getMinBufferSize(
             sampleRate,
             AudioFormat.CHANNEL_IN_MONO,
@@ -384,7 +471,8 @@ class MeetingTwoWayActivity : AppCompatActivity() {
         pcmPlayer?.release()
         pcmPlayer = null
         binding.pbTwoWayVu.progress = 0
-        binding.tvTwoWayStatus.text = "● Sẵn sàng cho họp / phỏng vấn song ngữ"
+        binding.pbTwoWayVu.visibility = View.INVISIBLE
+        binding.tvTwoWayStatus.text = "Sẵn sàng dịch song ngữ"
         updateButtonsUi()
     }
 

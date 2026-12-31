@@ -1,192 +1,260 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="vi" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Cabin Translate Studio — Live EN→VI Dubbing Tester</title>
+  <title>Cabin Translate</title>
+  <script>
+    (function () {
+      var saved = localStorage.getItem("cabin_theme");
+      if (saved === "dark" || saved === "light") {
+        document.documentElement.setAttribute("data-theme", saved);
+      }
+    })();
+  </script>
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
-  <div class="container">
-    <header class="topbar">
-      <div>
-        <h1>🎙️ Cabin Translate Studio</h1>
-        <p class="subtitle">Dịch cabin trực tiếp thời gian thực — End-to-End Cảm xúc (tự nhận diện 70+ ngôn ngữ) &amp; Pipeline 3 tầng đối chứng</p>
-      </div>
-      <div class="status-group">
-        <span id="badge-conn" class="badge badge-off">Chưa kết nối</span>
-        <span id="badge-asr" class="badge badge-neutral">ASR: ...</span>
-        <span id="badge-mt" class="badge badge-neutral">MT: ...</span>
-      </div>
-    </header>
-
-    <div id="banner-warning" class="banner hidden"></div>
-
-    <!-- Control Panel -->
-    <section class="panel controls-panel">
-      <div class="controls-row">
-        <button id="btn-tab" class="btn btn-primary">🖥️ Bắt tiếng Tab (YouTube / Web)</button>
-        <button id="btn-mic" class="btn btn-secondary">🎤 Bắt tiếng Micro</button>
-        <button id="btn-stop" class="btn btn-danger" disabled>⏹ Dừng</button>
-        <button id="btn-reset" class="btn btn-ghost">↺ Xóa ngữ cảnh</button>
-        <button id="btn-summarize" class="btn btn-accent">✨ Tóm tắt AI &amp; Từ vựng</button>
-        <button id="btn-export" class="btn btn-ghost">📊 Xuất CSV số liệu</button>
+  <!-- Slim Minimalist Top Bar -->
+  <header class="navbar">
+    <div class="navbar-inner">
+      <div class="brand">
+        <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="9" y="2" width="6" height="12" rx="3"></rect>
+          <path d="M5 10a7 7 0 0 0 14 0"></path>
+          <line x1="12" y1="17" x2="12" y2="21"></line>
+          <line x1="9" y1="21" x2="15" y2="21"></line>
+        </svg>
+        <span class="brand-name">Cabin Translate</span>
+        <span id="badge-conn" class="status-pill badge-off">Sẵn sàng</span>
       </div>
 
-      <div class="lang-bar single-lang">
-        <div class="auto-lang-pill">🌐 Tự động nhận diện 70+ ngôn ngữ video</div>
-        <label class="field">
-          <span>Dịch video sang (78 ngôn ngữ)</span>
-          <select id="sel-tgt-lang">
-            <option value="vi" selected>Tiếng Việt (Vietnamese)</option>
-            <option value="en">Tiếng Anh (English)</option>
-            <option value="zh-Hans">Tiếng Trung Giản thể (Chinese Simplified)</option>
-            <option value="zh-Hant">Tiếng Trung Phồn thể (Chinese Traditional)</option>
-            <option value="ja">Tiếng Nhật (Japanese)</option>
-            <option value="ko">Tiếng Hàn (Korean)</option>
-          </select>
-        </label>
-      </div>
-
-      <div class="settings-grid">
-        <label class="field">
-          <span>Chế độ kiến trúc</span>
-          <select id="sel-mode">
-            <option value="live_e2e" selected>🎭 End-to-End Cảm xúc — Gemini 4 Live Translate (Khuyên dùng)</option>
-            <option value="cascaded">⚡ Pipeline 3 tầng (Dự phòng / So sánh đồ án)</option>
+      <nav class="nav-actions">
+        <label class="lang-pill" title="Chọn ngôn ngữ đầu ra (tự nhận diện 70+ ngôn ngữ video)">
+          <span class="lang-pill-prefix">Dịch sang:</span>
+          <select id="sel-tgt-lang" aria-label="Ngôn ngữ đầu ra">
+            <option value="vi" selected>Tiếng Việt</option>
+            <option value="en">Tiếng Anh</option>
+            <option value="zh-Hans">Tiếng Trung Giản thể</option>
+            <option value="zh-Hant">Tiếng Trung Phồn thể</option>
+            <option value="ja">Tiếng Nhật</option>
+            <option value="ko">Tiếng Hàn</option>
           </select>
         </label>
 
-        <label class="field">
-          <span>Giọng thuyết minh</span>
-          <select id="sel-voice">
-            <option value="live:clone" selected>🎭 Nhân bản giọng &amp; cảm xúc diễn giả gốc (End-to-End)</option>
-            <option value="multi:speakers">👥 Phân tách nhiều diễn giả (Multi-Speaker)</option>
-            <option value="gemini:Aoede">🎙️ Nữ ấm áp — Ổn định 1 giọng (Aoede)</option>
-            <option value="gemini:Kore">🎙️ Nữ truyền cảm — Ổn định 1 giọng (Kore)</option>
-            <option value="gemini:Puck">🎙️ Nam trẻ trung — Ổn định 1 giọng (Puck)</option>
-            <option value="gemini:Charon">🎙️ Nam trầm — Ổn định 1 giọng (Charon)</option>
-            <option value="gtts:auto">⭐ Google TTS — Chuẩn dấu (chế độ 3 tầng)</option>
-            <option value="piper:vais1000" data-vi-only="true">⚡ Piper Offline — Nữ Việt (local 3 tầng)</option>
-          </select>
-        </label>
+        <button id="btn-twoway-toggle" class="nav-link" type="button">Hội thoại 2 chiều</button>
+        <button id="btn-summarize" class="nav-link" type="button">Tóm tắt</button>
 
-        <label class="field">
-          <span>Âm lượng tiếng gốc (Auto Ducking): <strong id="lbl-orig-vol">12%</strong></span>
-          <input type="range" id="rng-orig-vol" min="0" max="100" value="12" />
-        </label>
+        <button id="btn-theme" class="icon-btn" type="button" title="Chuyển chế độ Sáng / Tối" aria-label="Chuyển chế độ Sáng / Tối">
+          <svg id="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+          <svg id="icon-sun" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+          </svg>
+        </button>
 
-        <label class="field checkbox-field">
-          <input type="checkbox" id="chk-pacing" checked />
-          <span><strong>Adaptive Pacing</strong> (tự tăng tốc 1.0x→1.35x chống trượt nhịp)</span>
-        </label>
+        <button id="btn-settings" class="icon-btn" type="button" title="Cài đặt" aria-label="Cài đặt">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </nav>
+    </div>
+  </header>
 
-        <label class="field checkbox-field">
-          <input type="checkbox" id="chk-direct-edge" checked />
-          <span><strong>⚡ Direct Google Edge</strong> (Ephemeral Token — bỏ trạm trung gian, giảm trễ)</span>
-        </label>
+  <main class="workspace">
+    <!-- 1-Tap Action Row -->
+    <section class="action-bar" aria-label="Điều khiển dịch">
+      <button id="btn-tab" class="btn btn-primary" type="button">Bắt đầu dịch Tab video</button>
 
-        <div class="field vu-field">
-          <span>Mức âm thanh đầu vào</span>
-          <div class="vu-track"><div id="vu-bar" class="vu-bar"></div></div>
+      <button id="btn-mic" class="btn btn-neutral" type="button">
+        <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="9" y="2" width="6" height="12" rx="3"></rect>
+          <path d="M5 10a7 7 0 0 0 14 0"></path>
+          <line x1="12" y1="17" x2="12" y2="21"></line>
+        </svg>
+        <span>Micro</span>
+      </button>
+
+      <button id="btn-stop" class="btn btn-danger hidden" type="button" disabled>Dừng dịch</button>
+
+      <label class="vol-control">
+        <span class="vol-label">Âm lượng gốc <strong id="lbl-orig-vol">12%</strong></span>
+        <input type="range" id="rng-orig-vol" min="0" max="100" value="12" />
+      </label>
+    </section>
+
+    <!-- Subtle Warning Banner (hidden unless needed) -->
+    <div id="banner-warning" class="banner hidden" role="status"></div>
+
+    <!-- Collapsible 2-Way Meeting Drawer (hidden by default) -->
+    <section id="twoway-drawer" class="sub-card hidden">
+      <div class="sub-card-head">
+        <strong>Hội thoại 2 chiều</strong>
+        <div class="sub-card-right">
+          <span id="badge-reverse" class="status-pill badge-off">Chiều ngược: Tắt</span>
+          <button id="btn-close-twoway" class="text-btn" type="button">Đóng</button>
         </div>
       </div>
-
-      <!-- Tier 2: Bi-Directional 2-Way Meeting / Interview Bar -->
-      <div class="twoway-row">
-        <label class="field">
-          <span>🗣️ Chế độ Họp 2 chiều — Đối phương nghe ngôn ngữ</span>
+      <div class="twoway-controls">
+        <label class="field inline-field">
+          <span>Ngôn ngữ đối phương nghe</span>
           <select id="sel-partner-lang">
-            <option value="en" selected>🇬🇧 Tiếng Anh (English)</option>
-            <option value="ja">🇯🇵 Tiếng Nhật (Japanese)</option>
-            <option value="ko">🇰🇷 Tiếng Hàn (Korean)</option>
-            <option value="zh-Hans">🇨🇳 Tiếng Trung Giản thể</option>
+            <option value="en" selected>Tiếng Anh (English)</option>
+            <option value="ja">Tiếng Nhật (Japanese)</option>
+            <option value="ko">Tiếng Hàn (Korean)</option>
+            <option value="zh-Hans">Tiếng Trung Giản thể</option>
           </select>
         </label>
-        <button id="btn-reverse-mic" class="btn btn-twoway">🗣️ Nói dịch ngược → Đối phương</button>
-        <span id="badge-reverse" class="badge badge-off">Chiều ngược: Tắt</span>
-      </div>
-
-      <div class="glossary-row">
-        <label class="field">
-          <span>📚 Từ điển thuật ngữ &amp; tên riêng (tùy chọn — tự động lưu)</span>
-          <input
-            type="text"
-            id="txt-glossary"
-            maxlength="600"
-            placeholder="VD: latency = độ trễ, Kubernetes = giữ nguyên, MrBeast = giữ nguyên..."
-          />
-        </label>
+        <button id="btn-reverse-mic" class="btn btn-dark" type="button">Nói dịch ngược cho đối phương</button>
       </div>
     </section>
 
-    <!-- AI Summary & Key Vocabulary Panel -->
-    <section id="summary-panel" class="panel summary-panel hidden">
-      <div class="summary-header">
-        <strong id="summary-title">✨ Tóm tắt nội dung video bằng AI</strong>
-        <div class="summary-actions">
-          <button id="btn-copy-summary" class="btn btn-ghost btn-sm">📋 Sao chép</button>
-          <button id="btn-close-summary" class="btn btn-ghost btn-sm">✕</button>
+    <!-- Collapsible Summary Panel (hidden until requested) -->
+    <section id="summary-panel" class="sub-card hidden">
+      <div class="sub-card-head">
+        <strong id="summary-title">Tóm tắt nội dung</strong>
+        <div class="sub-card-right">
+          <button id="btn-copy-summary" class="text-btn" type="button">Sao chép</button>
+          <button id="btn-close-summary" class="text-btn" type="button">Đóng</button>
         </div>
       </div>
       <div id="summary-body" class="summary-body"></div>
     </section>
 
-    <!-- Live Metrics -->
-    <section class="metrics-grid">
-      <div class="metric-card">
-        <div class="metric-label">Tầng 1: ASR (GPU)</div>
-        <div id="m-asr" class="metric-value">— ms</div>
-      </div>
-      <div class="metric-card">
-        <div class="metric-label">Tầng 2: Dịch Cabin</div>
-        <div id="m-mt" class="metric-value">— ms</div>
-      </div>
-      <div class="metric-card">
-        <div class="metric-label">Tầng 3: TTS Việt</div>
-        <div id="m-tts" class="metric-value">— ms</div>
-      </div>
-      <div class="metric-card accent">
-        <div class="metric-label">Tổng trễ (End-to-End)</div>
-        <div id="m-total" class="metric-value">— ms</div>
-      </div>
-      <div class="metric-card">
-        <div class="metric-label">Hàng đợi TTS (Q_dur)</div>
-        <div id="m-queue" class="metric-value">0.0s</div>
-      </div>
-      <div class="metric-card">
-        <div class="metric-label">Tốc độ đọc / Chế độ</div>
-        <div id="m-speed" class="metric-value">1.00x (normal)</div>
-      </div>
+    <!-- Optional Technical Metrics Strip (hidden by default; enable in Gear Settings) -->
+    <section id="metrics-strip" class="metrics-strip hidden">
+      <span id="badge-asr" class="metric-chip">ASR: ...</span>
+      <span id="badge-mt" class="metric-chip">MT: ...</span>
+      <span class="metric-chip">ASR <strong id="m-asr">— ms</strong></span>
+      <span class="metric-chip">Dịch <strong id="m-mt">— ms</strong></span>
+      <span class="metric-chip">TTS <strong id="m-tts">— ms</strong></span>
+      <span class="metric-chip metric-chip-accent">Tổng <strong id="m-total">— ms</strong></span>
+      <span class="metric-chip">Hàng đợi <strong id="m-queue">0.0s</strong></span>
+      <span class="metric-chip">Tốc độ <strong id="m-speed">1.00x (normal)</strong></span>
     </section>
 
-    <!-- Quick Text Test -->
-    <section class="panel quick-test">
-      <div class="quick-header">
-        <strong>⚡ Test nhanh Dịch Cabin + Giọng đọc (hỗ trợ đoạn văn dài; chọn cùng ngôn ngữ để đọc nguyên văn)</strong>
-      </div>
-      <div class="quick-row">
-        <textarea
-          id="txt-quick"
-          rows="2"
-          placeholder="Nhập hoặc dán văn bản theo ngôn ngữ đầu vào để dịch và nghe thử..."
-        >Today we are going to build a low-latency streaming architecture that translates videos in real time.</textarea>
-        <button id="btn-quick" class="btn btn-primary">Dịch & Đọc ngay</button>
-      </div>
-    </section>
+    <!-- Serene Centered Transcript Card -->
+    <section class="transcript-card">
+      <div class="vu-hairline"><div id="vu-bar" class="vu-bar"></div></div>
 
-    <!-- Live Transcript Log -->
-    <section class="panel log-panel">
-      <div class="log-header">
-        <strong>📜 Nhật ký Dịch Cabin thời gian thực</strong>
-        <span id="seg-count" class="muted">0 đoạn</span>
-      </div>
       <div id="log-list" class="log-list">
         <div class="empty-state">
-          Nhấn <strong>"Bắt tiếng Tab (YouTube / Web)"</strong> → chọn một tab trình duyệt đang mở YouTube/Coursera/TED (nhớ bật ô <em>Chia sẻ âm thanh của tab</em>) để bắt đầu dịch cabin trực tiếp.
+          <p class="empty-title">Sẵn sàng dịch trực tiếp</p>
+          <p class="empty-desc">
+            Nhấn <strong>Bắt đầu dịch Tab video</strong> rồi chọn tab YouTube, Coursera hoặc trang video đang mở (bật <em>Chia sẻ âm thanh của tab</em>). Hệ thống tự nhận diện hơn 70 ngôn ngữ.
+          </p>
         </div>
       </div>
+
+      <footer class="card-footer">
+        <div class="footer-links">
+          <button id="btn-copy-transcript" class="text-btn" type="button">Sao chép</button>
+          <button id="btn-summarize-footer" class="text-btn" type="button">Tóm tắt nội dung</button>
+          <button id="btn-export" class="text-btn" type="button">Xuất CSV</button>
+          <span id="seg-count" class="seg-count">0 đoạn</span>
+        </div>
+
+        <div class="quick-inline">
+          <input
+            type="text"
+            id="txt-quick"
+            placeholder="Nhập văn bản để dịch thử..."
+            autocomplete="off"
+          />
+          <button id="btn-quick" class="send-btn" type="button" title="Dịch và đọc thử" aria-label="Dịch và đọc thử">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="22" y1="2" x2="11" y2="13"></line>
+              <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+            </svg>
+          </button>
+        </div>
+      </footer>
     </section>
+  </main>
+
+  <!-- Minimalist Settings Modal (all advanced controls neatly tucked here) -->
+  <div id="modal-settings" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2 id="settings-title">Cài đặt</h2>
+        <button id="btn-close-settings" class="icon-btn" type="button" aria-label="Đóng cài đặt">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <label class="field">
+          <span>Giọng thuyết minh</span>
+          <select id="sel-voice">
+            <option value="live:clone" selected>Nhân bản giọng &amp; cảm xúc diễn giả gốc</option>
+            <option value="multi:speakers">Phân tách nhiều diễn giả (Podcast / Phỏng vấn)</option>
+            <option value="gemini:Aoede">Nữ ấm áp — Ổn định 1 giọng (Aoede)</option>
+            <option value="gemini:Kore">Nữ truyền cảm — Ổn định 1 giọng (Kore)</option>
+            <option value="gemini:Puck">Nam trẻ trung — Ổn định 1 giọng (Puck)</option>
+            <option value="gemini:Charon">Nam trầm — Ổn định 1 giọng (Charon)</option>
+            <option value="gtts:auto">Google TTS — Dự phòng (chế độ 3 tầng)</option>
+            <option value="piper:vais1000" data-vi-only="true">Piper Offline — Nữ Việt (chế độ 3 tầng)</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Từ điển thuật ngữ &amp; tên riêng</span>
+          <input
+            type="text"
+            id="txt-glossary"
+            maxlength="600"
+            placeholder="VD: latency = độ trễ, Kubernetes = giữ nguyên, MrBeast = giữ nguyên"
+          />
+          <small class="field-hint">Tự động lưu. Giúp giữ đúng tên riêng hoặc từ chuyên ngành.</small>
+        </label>
+
+        <label class="field">
+          <span>Chế độ xử lý</span>
+          <select id="sel-mode">
+            <option value="live_e2e" selected>End-to-End trực tiếp (Khuyên dùng)</option>
+            <option value="cascaded">Dự phòng 3 tầng (Pipeline đối chứng)</option>
+          </select>
+        </label>
+
+        <div class="toggle-list">
+          <label class="toggle-item">
+            <div>
+              <div class="toggle-title">Kết nối trực tiếp độ trễ thấp</div>
+              <div class="toggle-desc">Kết nối thẳng Google Edge, tự dự phòng qua máy chủ khi cần.</div>
+            </div>
+            <input type="checkbox" id="chk-direct-edge" checked />
+          </label>
+
+          <label class="toggle-item">
+            <div>
+              <div class="toggle-title">Tự điều chỉnh nhịp nói</div>
+              <div class="toggle-desc">Tự tăng tốc nhẹ khi video nói nhanh để không bị trễ nhịp.</div>
+            </div>
+            <input type="checkbox" id="chk-pacing" checked />
+          </label>
+
+          <label class="toggle-item">
+            <div>
+              <div class="toggle-title">Hiển thị thông số kỹ thuật</div>
+              <div class="toggle-desc">Hiện độ trễ (ms), hàng đợi và mô hình trên màn hình chính.</div>
+            </div>
+            <input type="checkbox" id="chk-telemetry" />
+          </label>
+        </div>
+
+        <div class="modal-footer-actions">
+          <button id="btn-reset" class="btn btn-neutral btn-sm" type="button">Xóa ngữ cảnh phiên</button>
+          <button id="btn-done-settings" class="btn btn-primary btn-sm" type="button">Xong</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script src="/static/app.js"></script>

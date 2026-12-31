@@ -5,37 +5,38 @@
     android:layout_height="match_parent"
     android:background="@color/bg_dark"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:paddingHorizontal="20dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="20dp">
 
-    <!-- Top Bar -->
+    <!-- Clean Top Bar -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="44dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <TextView
+        <ImageButton
             android:id="@+id/btnTwoWayBack"
             android:layout_width="40dp"
             android:layout_height="40dp"
-            android:background="@drawable/bg_card"
-            android:gravity="center"
-            android:text="←"
-            android:textColor="@color/text_primary"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Quay lại"
+            android:padding="9dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_back" />
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
+            android:layout_marginStart="6dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="🗣️ Dịch giao tiếp 2 chiều"
+                android:text="Hội thoại 2 chiều"
                 android:textColor="@color/text_primary"
                 android:textSize="18sp"
                 android:textStyle="bold" />
@@ -44,139 +45,148 @@
                 android:id="@+id/tvTwoWayStatus"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="● Sẵn sàng cho họp / phỏng vấn song ngữ"
-                android:textColor="@color/accent_green"
+                android:text="Sẵn sàng dịch song ngữ"
+                android:textColor="@color/text_muted"
                 android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Two-Way Language Pair Card -->
+    <!-- Sleek Single-Row Language Switch Bar -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
+        android:layout_height="46dp"
+        android:layout_marginTop="12dp"
         android:background="@drawable/bg_card"
+        android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="12dp">
+        android:paddingHorizontal="8dp">
 
-        <LinearLayout
-            android:id="@+id/btnTwoWayMyLang"
+        <TextView
+            android:id="@+id/tvTwoWayMyLang"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="6dp"
+            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/bg_chip"
-            android:orientation="vertical"
-            android:padding="10dp">
+            android:clickable="true"
+            android:ellipsize="end"
+            android:focusable="true"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingHorizontal="8dp"
+            android:text="Tiếng Việt"
+            android:textColor="@color/text_primary"
+            android:textSize="14sp"
+            android:textStyle="bold" />
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Ngôn ngữ của bạn"
-                android:textColor="@color/text_muted"
-                android:textSize="10sp" />
+        <TextView
+            android:id="@+id/btnTwoWaySwap"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:contentDescription="Đổi chiều ngôn ngữ"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="⇄"
+            android:textColor="@color/text_muted"
+            android:textSize="16sp" />
 
-            <TextView
-                android:id="@+id/tvTwoWayMyLang"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="🇻🇳 Tiếng Việt"
-                android:textColor="@color/text_primary"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/btnTwoWayPartnerLang"
+        <TextView
+            android:id="@+id/tvTwoWayPartnerLang"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
+            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/bg_chip"
-            android:orientation="vertical"
-            android:padding="10dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Ngôn ngữ đối phương"
-                android:textColor="@color/text_muted"
-                android:textSize="10sp" />
-
-            <TextView
-                android:id="@+id/tvTwoWayPartnerLang"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="🇬🇧 Tiếng Anh"
-                android:textColor="@color/text_primary"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-        </LinearLayout>
+            android:clickable="true"
+            android:ellipsize="end"
+            android:focusable="true"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingHorizontal="8dp"
+            android:text="Tiếng Anh"
+            android:textColor="@color/text_primary"
+            android:textSize="14sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Live Conversation Transcript -->
+    <!-- Clean Conversation Bubble Feed -->
     <ScrollView
         android:id="@+id/svTwoWayLog"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="16dp"
         android:layout_weight="1"
-        android:background="@drawable/bg_card"
-        android:padding="14dp">
+        android:fillViewport="true">
 
-        <TextView
-            android:id="@+id/tvTwoWayLog"
+        <LinearLayout
+            android:id="@+id/llTwoWayBubbles"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:lineSpacingExtra="4dp"
-            android:text="Chạm 1 trong 2 nút bên dưới để bắt đầu phiên dịch 2 chiều trực tiếp:\n\n• Nút Xanh dương: Nghe đối phương nói và dịch sang ngôn ngữ của bạn.\n• Nút Xanh ngọc: Bạn nói và app phát giọng dịch sang ngôn ngữ của đối phương."
-            android:textColor="@color/text_primary"
-            android:textIsSelectable="true"
-            android:textSize="14sp" />
+            android:orientation="vertical"
+            android:paddingVertical="4dp">
+
+            <TextView
+                android:id="@+id/tvTwoWayEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="48dp"
+                android:gravity="center"
+                android:lineSpacingExtra="4dp"
+                android:paddingHorizontal="16dp"
+                android:text="Chạm một trong hai nút bên dưới để dịch trực tiếp khi trao đổi với người nước ngoài."
+                android:textColor="@color/text_muted"
+                android:textSize="14sp" />
+        </LinearLayout>
     </ScrollView>
 
-    <!-- Audio VU Meter -->
+    <!-- Subtle Hairline Audio Activity Bar -->
     <ProgressBar
         android:id="@+id/pbTwoWayVu"
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
-        android:layout_height="6dp"
-        android:layout_marginTop="10dp"
+        android:layout_height="3dp"
+        android:layout_marginTop="8dp"
         android:max="100"
         android:progress="0"
-        android:progressTint="@color/accent_green" />
+        android:progressTint="@color/accent_blue"
+        android:visibility="invisible" />
 
-    <!-- Two Big Turn-Based Live Interpreter Buttons -->
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btnListenPartner"
+    <!-- Side-by-Side Flat Pill Controls -->
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:layout_marginTop="10dp"
-        android:backgroundTint="@color/accent_blue"
-        android:text="👂 Nghe đối phương → dịch cho bạn"
-        android:textAllCaps="false"
-        android:textColor="@android:color/white"
-        android:textSize="15sp"
-        android:textStyle="bold"
-        app:cornerRadius="14dp" />
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:orientation="horizontal">
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btnSpeakToPartner"
-        android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:layout_marginTop="8dp"
-        android:backgroundTint="@color/accent_green"
-        android:text="🗣️ Bạn nói → dịch cho đối phương"
-        android:textAllCaps="false"
-        android:textColor="@android:color/white"
-        android:textSize="15sp"
-        android:textStyle="bold"
-        app:cornerRadius="14dp" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnListenPartner"
+            android:layout_width="0dp"
+            android:layout_height="52dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:backgroundTint="@color/accent_blue"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Đối phương nói"
+            android:textAllCaps="false"
+            android:textColor="@android:color/white"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            app:cornerRadius="26dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSpeakToPartner"
+            android:layout_width="0dp"
+            android:layout_height="52dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:backgroundTint="@color/btn_secondary_dark"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Bạn nói"
+            android:textAllCaps="false"
+            android:textColor="@android:color/white"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            app:cornerRadius="26dp" />
+    </LinearLayout>
 
 </LinearLayout>

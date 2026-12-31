@@ -7,6 +7,12 @@ data class CabinLanguage(
     val code: String,
     val label: String,
 ) {
+    val shortName: String by lazy {
+        val noParens = label.substringBefore(" (").trim()
+        val firstSpace = noParens.indexOf(' ')
+        if (firstSpace in 1..6) noParens.substring(firstSpace + 1).trim() else noParens
+    }
+
     val searchKey: String by lazy {
         normalizeForSearch("$label $code")
     }

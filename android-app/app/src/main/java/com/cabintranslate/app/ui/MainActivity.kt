@@ -7,7 +7,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.ColorStateList
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
@@ -18,11 +17,11 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
-import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -53,13 +52,13 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
-    private var suppressSpinnerCallbacks = true
-    private var suppressSwitchCallbacks = false
     private var lastObservedOverlayVisible: Boolean? = null
 
     private var currentMode: String = "live_e2e"
     private var currentTargetLang: String = "vi"
-    private var currentThemeMode: String = "dark"
+    private var currentVoiceCode: String = "live:clone"
+    private var showOverlayEnabled: Boolean = true
+    private var currentThemeMode: String = "light"
     private var adaptivePacingEnabled: Boolean = true
     private var directEdgeEnabled: Boolean = true
     private var showTelemetry: Boolean = false
@@ -75,12 +74,12 @@ class MainActivity : AppCompatActivity() {
         "gemini:Charon",
     )
     private val voiceLabels = listOf(
-        "🎭 Nhân bản giọng & cảm xúc gốc",
-        "👥 Phân tách nhiều diễn giả (Multi-Speaker)",
-        "🎙️ Nữ ấm áp (Ổn định 1 giọng)",
-        "🎙️ Nữ truyền cảm (Ổn định 1 giọng)",
-        "🎙️ Nam trẻ trung (Ổn định 1 giọng)",
-        "🎙️ Nam trầm (Ổn định 1 giọng)",
+        "Nhân bản giọng & cảm xúc gốc",
+        "Phân tách nhiều diễn giả (Multi-Speaker)",
+        "Nữ ấm áp (Ổn định 1 giọng)",
+        "Nữ truyền cảm (Ổn định 1 giọng)",
+        "Nam trẻ trung (Ổn định 1 giọng)",
+        "Nam trầm (Ổn định 1 giọng)",
     )
 
     private val permissionLauncher = registerForActivityResult(
@@ -91,19 +90,19 @@ class MainActivity : AppCompatActivity() {
         if (audioGranted) {
             continueStartFlow()
         } else {
-            Toast.makeText(this, "Cần cấp quyền âm thanh để bắt tiếng video!", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Cần cấp quyền âm thanh để bắt tiếng video.", Toast.LENGTH_LONG).show()
         }
     }
 
     private val overlayPermLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
-        if (Settings.canDrawOverlays(this) || !binding.swShowOverlay.isChecked) {
+        if (Settings.canDrawOverlays(this) || !showOverlayEnabled) {
             continueStartFlow()
         } else {
             Toast.makeText(
                 this,
-                "Chưa bật quyền bong bóng nổi. Bạn có thể tắt 'Hiển thị bong bóng nổi' để dịch ngầm không cần quyền này.",
+                "Chưa bật quyền phụ đề nổi. Bạn có thể tắt 'Hiển thị phụ đề nổi' trong Cài đặt để dịch ngầm.",
                 Toast.LENGTH_LONG,
             ).show()
         }
@@ -113,15 +112,11 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) {
         if (Settings.canDrawOverlays(this)) {
-            suppressSwitchCallbacks = true
-            binding.swShowOverlay.isChecked = true
-            suppressSwitchCallbacks = false
+            showOverlayEnabled = true
             saveCurrentConfig()
             pushOverlayVisibilityIfRunning(true)
         } else {
-            suppressSwitchCallbacks = true
-            binding.swShowOverlay.isChecked = false
-            suppressSwitchCallbacks = false
+            showOverlayEnabled = false
             saveCurrentConfig()
             Toast.makeText(this, "Chưa cấp quyền hiển thị trên ứng dụng khác.", Toast.LENGTH_SHORT).show()
         }
@@ -138,15 +133,15 @@ class MainActivity : AppCompatActivity() {
                 putExtra(CabinCaptureService.EXTRA_RESULT_DATA, result.data)
             }
             ContextCompat.startForegroundService(this, svcIntent)
-            val toastMsg = if (binding.swShowOverlay.isChecked) {
-                "Đã bật Dịch Cabin! Mở YouTube hoặc trình duyệt để nghe thuyết minh."
+            val toastMsg = if (showOverlayEnabled) {
+                "Đã bật dịch trực tiếp. Mở YouTube hoặc video để nghe."
             } else {
-                "Đã bật Dịch Cabin (ẩn bong bóng)! Kéo thanh thông báo để hiện lại hoặc dừng."
+                "Đã bật dịch ngầm. Kéo thanh thông báo để hiện lại phụ đề hoặc dừng."
             }
             Toast.makeText(this, toastMsg, Toast.LENGTH_LONG).show()
             moveTaskToBack(true)
         } else {
-            Toast.makeText(this, "Bạn đã hủy bật Dịch Cabin.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Đã hủy bật dịch.", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -160,7 +155,6 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         CabinHistoryStore.loadIfNeeded(this)
-        setupSpinners()
         loadSavedConfig()
         bindActions()
         observeServiceState()
@@ -183,49 +177,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupSpinners() {
-        fun bindSpinner(spinner: android.widget.Spinner, labels: List<String>) {
-            val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
-            spinner.adapter = adapter
-            spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
-                    if (!suppressSpinnerCallbacks) {
-                        saveCurrentConfig()
-                        pushLiveConfigIfRunning()
-                    }
-                }
-                override fun onNothingSelected(parent: AdapterView<*>?) {}
-            }
-        }
-        bindSpinner(binding.spVoice, voiceLabels)
-    }
-
     private fun loadSavedConfig() {
-        suppressSpinnerCallbacks = true
-        suppressSwitchCallbacks = true
         val cfg = CabinPrefs.load(this)
         currentMode = cfg.mode
         currentTargetLang = CabinLanguages.normalizeCode(cfg.targetLang)
+        currentVoiceCode = if (cfg.speakerMode == "multi_speaker") "multi:speakers" else cfg.voice
+        showOverlayEnabled = cfg.showOverlay
         currentThemeMode = cfg.themeMode
         adaptivePacingEnabled = cfg.adaptivePacingEnabled
         directEdgeEnabled = cfg.directEdgeEnabled
         showTelemetry = cfg.showTelemetry
         currentGlossary = cfg.glossary
 
-        binding.btnToggleTheme.text = if (currentThemeMode == "light") "🌙" else "☀️"
-        binding.tvSelectedTargetLang.text = CabinLanguages.findByCode(currentTargetLang).label
-        val uiVoiceCode = if (cfg.speakerMode == "multi_speaker") "multi:speakers" else cfg.voice
-        binding.spVoice.setSelection(voiceCodes.indexOf(uiVoiceCode).coerceAtLeast(0))
-        binding.swShowOverlay.isChecked = cfg.showOverlay
+        binding.btnToggleTheme.setImageResource(
+            if (currentThemeMode == "light") R.drawable.ic_moon else R.drawable.ic_sun
+        )
+        binding.tvSelectedTargetLang.text = CabinLanguages.findByCode(currentTargetLang).shortName
         binding.tvMetrics.visibility = if (showTelemetry) View.VISIBLE else View.GONE
-        suppressSwitchCallbacks = false
-        suppressSpinnerCallbacks = false
     }
 
     private fun readConfigFromUi(): CabinConfig {
-        val selectedVoice = voiceCodes[binding.spVoice.selectedItemPosition]
-        val isMulti = selectedVoice == "multi:speakers"
-        val resolvedVoice = if (isMulti) "live:clone" else selectedVoice
+        val isMulti = currentVoiceCode == "multi:speakers"
+        val resolvedVoice = if (isMulti) "live:clone" else currentVoiceCode
         val resolvedSpeakerMode = when {
             isMulti -> "multi_speaker"
             resolvedVoice.startsWith("gemini:") -> "single_voice"
@@ -241,7 +214,7 @@ class MainActivity : AppCompatActivity() {
             voice = resolvedVoice,
             baseSpeed = 1.15f,
             adaptivePacingEnabled = adaptivePacingEnabled,
-            showOverlay = binding.swShowOverlay.isChecked,
+            showOverlay = showOverlayEnabled,
             showTelemetry = showTelemetry,
             themeMode = currentThemeMode,
             glossary = currentGlossary,
@@ -301,23 +274,8 @@ class MainActivity : AppCompatActivity() {
             showTranscriptSummaryDialog()
         }
 
-        binding.swShowOverlay.setOnCheckedChangeListener { _, isChecked ->
-            if (suppressSwitchCallbacks) return@setOnCheckedChangeListener
-            if (isChecked && CabinStateBus.state.value.isRunning && !Settings.canDrawOverlays(this)) {
-                Toast.makeText(
-                    this,
-                    "Cần bật quyền 'Hiển thị trên ứng dụng khác' để hiện bong bóng nổi.",
-                    Toast.LENGTH_LONG,
-                ).show()
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:$packageName"),
-                )
-                overlayTogglePermLauncher.launch(intent)
-                return@setOnCheckedChangeListener
-            }
-            saveCurrentConfig()
-            pushOverlayVisibilityIfRunning(isChecked)
+        binding.cardLiveCaption.setOnClickListener {
+            showTranscriptSummaryDialog()
         }
 
         binding.btnToggleCabin.setOnClickListener {
@@ -346,7 +304,7 @@ class MainActivity : AppCompatActivity() {
         lvLanguages.adapter = adapter
 
         val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle("🌐 Chọn ngôn ngữ dịch ra (78)")
+            .setTitle("Chọn ngôn ngữ đầu ra (78)")
             .setView(dialogView)
             .setNegativeButton("Đóng", null)
             .create()
@@ -370,7 +328,7 @@ class MainActivity : AppCompatActivity() {
         lvLanguages.setOnItemClickListener { _, _, position, _ ->
             val picked = filtered.getOrNull(position) ?: return@setOnItemClickListener
             currentTargetLang = picked.code
-            binding.tvSelectedTargetLang.text = picked.label
+            binding.tvSelectedTargetLang.text = picked.shortName
             saveCurrentConfig()
             pushLiveConfigIfRunning()
             dialog.dismiss()
@@ -381,6 +339,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSettingsDialog() {
         val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_server_settings, null)
+        val spVoice = dialogView.findViewById<Spinner>(R.id.spDialogVoice)
+        val swShowOverlay = dialogView.findViewById<MaterialSwitch>(R.id.swDialogShowOverlay)
         val etGlossary = dialogView.findViewById<EditText>(R.id.etDialogGlossary)
         val swDirectEdge = dialogView.findViewById<MaterialSwitch>(R.id.swDialogDirectEdge)
         val swAdaptive = dialogView.findViewById<MaterialSwitch>(R.id.swDialogAdaptivePacing)
@@ -388,6 +348,9 @@ class MainActivity : AppCompatActivity() {
         val swTelemetry = dialogView.findViewById<MaterialSwitch>(R.id.swDialogTelemetry)
         val btnDialogBrowser = dialogView.findViewById<MaterialButton>(R.id.btnDialogOpenBrowser)
 
+        spVoice.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, voiceLabels)
+        spVoice.setSelection(voiceCodes.indexOf(currentVoiceCode).coerceAtLeast(0))
+        swShowOverlay.isChecked = showOverlayEnabled
         etGlossary.setText(currentGlossary)
         swDirectEdge.isChecked = directEdgeEnabled
         swAdaptive.isChecked = adaptivePacingEnabled
@@ -395,19 +358,43 @@ class MainActivity : AppCompatActivity() {
         swTelemetry.isChecked = showTelemetry
 
         val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle("⚙️ Cài đặt")
+            .setTitle("Cài đặt")
             .setView(dialogView)
             .setNegativeButton("Đóng", null)
             .setPositiveButton("Lưu") { _, _ ->
+                val prevOverlay = showOverlayEnabled
+                val wantsOverlay = swShowOverlay.isChecked
+                currentVoiceCode = voiceCodes.getOrElse(spVoice.selectedItemPosition) { "live:clone" }
                 currentGlossary = etGlossary.text.toString().trim().take(600)
                 directEdgeEnabled = swDirectEdge.isChecked
                 adaptivePacingEnabled = swAdaptive.isChecked
                 currentMode = if (swFallbackMode.isChecked) "cascaded" else "live_e2e"
                 showTelemetry = swTelemetry.isChecked
                 binding.tvMetrics.visibility = if (showTelemetry) View.VISIBLE else View.GONE
-                saveCurrentConfig()
+
+                if (wantsOverlay && CabinStateBus.state.value.isRunning && !Settings.canDrawOverlays(this)) {
+                    showOverlayEnabled = false
+                    saveCurrentConfig()
+                    Toast.makeText(
+                        this,
+                        "Cần bật quyền 'Hiển thị trên ứng dụng khác' để hiện phụ đề nổi.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName"),
+                    )
+                    overlayTogglePermLauncher.launch(intent)
+                } else {
+                    showOverlayEnabled = wantsOverlay
+                    saveCurrentConfig()
+                    if (prevOverlay != wantsOverlay) {
+                        pushOverlayVisibilityIfRunning(wantsOverlay)
+                    }
+                }
+
                 pushLiveConfigIfRunning()
-                Toast.makeText(this, "Đã lưu cài đặt!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Đã lưu cài đặt.", Toast.LENGTH_SHORT).show()
             }
             .create()
 
@@ -423,9 +410,9 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             CabinHistoryStore.items.collectLatest { list ->
                 binding.btnOpenSummary.text = if (list.isEmpty()) {
-                    "✨ Lịch sử & Tóm tắt"
+                    "Lịch sử ›"
                 } else {
-                    "✨ Lịch sử (${list.size}) & Tóm tắt"
+                    "Lịch sử (${list.size}) ›"
                 }
             }
         }
@@ -433,7 +420,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun formatHistoryText(items: List<TranscriptItem>): String {
         if (items.isEmpty()) {
-            return "Chưa có phụ đề nào được ghi lại. Hãy bật Dịch Cabin và mở một video bất kỳ."
+            return "Chưa có phụ đề nào được ghi lại. Hãy bật dịch rồi mở một video bất kỳ."
         }
         val sb = StringBuilder()
         items.forEachIndexed { idx, item ->
@@ -442,11 +429,11 @@ class MainActivity : AppCompatActivity() {
                 sb.append(" [").append(item.timeLabel).append("]")
             }
             sb.append("\n")
-            if (item.sourceText.isNotBlank() && !item.sourceText.startsWith("(Audio")) {
-                sb.append("Gốc: ").append(item.sourceText).append("\n")
-            }
             if (item.targetText.isNotBlank()) {
-                sb.append("Dịch: ").append(item.targetText).append("\n")
+                sb.append(item.targetText).append("\n")
+            }
+            if (item.sourceText.isNotBlank() && !item.sourceText.startsWith("(Audio")) {
+                sb.append(item.sourceText).append("\n")
             }
             if (idx < items.lastIndex) sb.append("\n")
         }
@@ -455,12 +442,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun formatSummaryBody(summary: SummaryResult): String {
         val sb = StringBuilder()
-        sb.append("📌 Ý chính:\n")
+        sb.append("Ý chính:\n")
         summary.summaryPoints.forEach { pt ->
             sb.append("• ").append(pt).append("\n")
         }
         if (summary.vocabulary.isNotEmpty()) {
-            sb.append("\n📚 Từ vựng & thuật ngữ:\n")
+            sb.append("\nTừ vựng & thuật ngữ:\n")
             summary.vocabulary.forEach { v ->
                 sb.append("• ").append(v.term).append(": ").append(v.meaning)
                 if (v.note.isNotBlank()) {
@@ -475,11 +462,11 @@ class MainActivity : AppCompatActivity() {
     private fun buildExportText(summary: SummaryResult?, items: List<TranscriptItem>): String {
         val sb = StringBuilder()
         if (summary != null) {
-            sb.append("✨ ").append(summary.title).append("\n\n")
+            sb.append(summary.title).append("\n\n")
             sb.append(formatSummaryBody(summary)).append("\n\n")
             sb.append("---\n\n")
         }
-        sb.append("📜 Bản ghi phụ đề song ngữ (").append(items.size).append(" câu):\n\n")
+        sb.append("Lịch sử phụ đề (").append(items.size).append(" câu):\n\n")
         sb.append(formatHistoryText(items))
         return sb.toString()
     }
@@ -498,12 +485,12 @@ class MainActivity : AppCompatActivity() {
 
         fun renderHistory() {
             val items = CabinHistoryStore.items.value
-            tvHistoryHeader.text = "📜 Lịch sử phụ đề song ngữ (${items.size} câu)"
+            tvHistoryHeader.text = "Lịch sử phụ đề (${items.size} câu)"
             tvHistoryBody.text = formatHistoryText(items)
             val existing = cachedSummary
             if (existing != null && items.isNotEmpty()) {
                 cardAiSummary.visibility = View.VISIBLE
-                tvSummaryTitle.text = "✨ ${existing.title} (${existing.segmentCount} đoạn)"
+                tvSummaryTitle.text = "${existing.title} (${existing.segmentCount} đoạn)"
                 tvSummaryBody.text = formatSummaryBody(existing)
             } else {
                 cardAiSummary.visibility = View.GONE
@@ -513,7 +500,7 @@ class MainActivity : AppCompatActivity() {
         renderHistory()
 
         val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle("📝 Lịch sử & Tóm tắt AI")
+            .setTitle("Lịch sử & Tóm tắt")
             .setView(dialogView)
             .setPositiveButton("Đóng", null)
             .create()
@@ -521,23 +508,23 @@ class MainActivity : AppCompatActivity() {
         btnRunSummary.setOnClickListener {
             val items = CabinHistoryStore.items.value
             if (items.isEmpty()) {
-                Toast.makeText(this, "Chưa có câu dịch nào để AI tóm tắt!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Chưa có câu dịch nào để tóm tắt.", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             btnRunSummary.isEnabled = false
-            btnRunSummary.text = "⏳ AI đang phân tích nội dung..."
+            btnRunSummary.text = "Đang tóm tắt nội dung..."
             lifecycleScope.launch {
                 try {
                     val result = CabinSummaryClient.summarize(readConfigFromUi(), items)
                     cachedSummary = result
                     cardAiSummary.visibility = View.VISIBLE
-                    tvSummaryTitle.text = "✨ ${result.title} (${result.segmentCount} đoạn)"
+                    tvSummaryTitle.text = "${result.title} (${result.segmentCount} đoạn)"
                     tvSummaryBody.text = formatSummaryBody(result)
                 } catch (e: Exception) {
-                    Toast.makeText(this@MainActivity, "Lỗi tóm tắt AI: ${e.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "Lỗi tóm tắt: ${e.message}", Toast.LENGTH_LONG).show()
                 } finally {
                     btnRunSummary.isEnabled = true
-                    btnRunSummary.text = "✨ Tóm tắt ý chính & Từ vựng bằng AI"
+                    btnRunSummary.text = "Tóm tắt ý chính & từ vựng"
                 }
             }
         }
@@ -550,7 +537,7 @@ class MainActivity : AppCompatActivity() {
             }
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("Cabin Translate Notes", buildExportText(cachedSummary, items)))
-            Toast.makeText(this, "Đã sao chép bản ghi & tóm tắt!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Đã sao chép bản ghi.", Toast.LENGTH_SHORT).show()
         }
 
         btnShare.setOnClickListener {
@@ -595,7 +582,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun continueStartFlow() {
-        if (binding.swShowOverlay.isChecked && !Settings.canDrawOverlays(this)) {
+        if (showOverlayEnabled && !Settings.canDrawOverlays(this)) {
             Toast.makeText(
                 this,
                 "Vui lòng bật quyền 'Hiển thị trên ứng dụng khác' cho Cabin Translate.",
@@ -622,40 +609,42 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             CabinStateBus.state.collectLatest { st ->
                 if (st.isRunning) {
-                    binding.btnToggleCabin.text = "⏹ Dừng Dịch Cabin"
-                    binding.btnToggleCabin.backgroundTintList = ColorStateList.valueOf(
-                        ContextCompat.getColor(this@MainActivity, R.color.accent_red)
-                    )
+                    binding.btnToggleCabin.setBackgroundResource(R.drawable.bg_circle_stop)
+                    binding.ivHeroIcon.setImageResource(R.drawable.ic_stop_large)
+                    binding.tvHeroLabel.text = "Dừng dịch"
+                    binding.pbAudioVu.visibility = View.VISIBLE
                     if (st.activeMode != currentMode) {
                         currentMode = st.activeMode
                     }
                     val normTgt = CabinLanguages.normalizeCode(st.activeTargetLang)
                     if (normTgt != currentTargetLang) {
                         currentTargetLang = normTgt
-                        binding.tvSelectedTargetLang.text = CabinLanguages.findByCode(normTgt).label
+                        binding.tvSelectedTargetLang.text = CabinLanguages.findByCode(normTgt).shortName
                     }
                     if (lastObservedOverlayVisible != st.isOverlayVisible) {
                         lastObservedOverlayVisible = st.isOverlayVisible
-                        if (binding.swShowOverlay.isChecked != st.isOverlayVisible) {
-                            suppressSwitchCallbacks = true
-                            binding.swShowOverlay.isChecked = st.isOverlayVisible
-                            suppressSwitchCallbacks = false
-                        }
+                        showOverlayEnabled = st.isOverlayVisible
                     }
                 } else {
                     lastObservedOverlayVisible = null
-                    binding.btnToggleCabin.text = "🎙️ Bắt đầu Dịch Cabin"
-                    binding.btnToggleCabin.backgroundTintList = ColorStateList.valueOf(
-                        ContextCompat.getColor(this@MainActivity, R.color.accent_blue)
-                    )
+                    binding.btnToggleCabin.setBackgroundResource(R.drawable.bg_circle_primary)
+                    binding.ivHeroIcon.setImageResource(R.drawable.ic_mic_large)
+                    binding.tvHeroLabel.text = "Bắt đầu dịch"
+                    binding.pbAudioVu.visibility = View.GONE
                 }
 
                 binding.tvStatusPill.text = when {
-                    st.isPaused -> "● Đang tạm dừng"
-                    st.isConnected -> "● Đang thuyết minh trực tiếp"
-                    st.isRunning -> "● Đang kết nối..."
-                    else -> "● Sẵn sàng dịch video trực tiếp"
+                    st.isPaused -> "Đang tạm dừng"
+                    st.isConnected -> "Đang dịch trực tiếp"
+                    st.isRunning -> "Đang kết nối..."
+                    else -> "Tự nhận diện hơn 70 ngôn ngữ"
                 }
+                binding.tvStatusPill.setTextColor(
+                    ContextCompat.getColor(
+                        this@MainActivity,
+                        if (st.isConnected && !st.isPaused) R.color.accent_green else R.color.text_muted,
+                    )
+                )
 
                 if (st.warningText.isNotBlank()) {
                     binding.tvWarningBanner.visibility = View.VISIBLE
@@ -669,7 +658,7 @@ class MainActivity : AppCompatActivity() {
                 binding.tvMetrics.visibility = if (showTelemetry) View.VISIBLE else View.GONE
                 binding.tvMetrics.text = String.format(
                     Locale.US,
-                    "ASR: %.0f ms | Dịch: %.0f ms | TTS: %.0f ms | Tổng: %.0f ms\nHàng đợi Q_dur: %.1fs | Tốc độ: %.2fx (%s) | #%d",
+                    "ASR: %.0f ms | Dịch: %.0f ms | TTS: %.0f ms | Tổng: %.0f ms\nHàng đợi: %.1fs | Tốc độ: %.2fx (%s) | #%d",
                     st.lastAsrMs,
                     st.lastTranslateMs,
                     st.lastTtsMs,
@@ -680,12 +669,15 @@ class MainActivity : AppCompatActivity() {
                     st.segmentCount,
                 )
 
-                if (st.lastSourceText.isNotBlank()) {
+                if (st.lastSourceText.isNotBlank() && !st.lastSourceText.startsWith("(Audio")) {
                     binding.tvLastSource.visibility = View.VISIBLE
                     binding.tvLastSource.text = st.lastSourceText
                 }
                 if (st.lastTargetText.isNotBlank()) {
                     binding.tvLastTarget.text = st.lastTargetText
+                    binding.tvLastTarget.setTextColor(
+                        ContextCompat.getColor(this@MainActivity, R.color.text_primary)
+                    )
                 }
             }
         }

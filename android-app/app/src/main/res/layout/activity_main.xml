@@ -1,269 +1,246 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg_dark"
-    android:fillViewport="true">
+    android:orientation="vertical"
+    android:paddingHorizontal="20dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="20dp">
 
+    <!-- Minimalist Top Header -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="18dp">
+        android:layout_height="48dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-        <!-- Clean Mobile App Top Bar with Quick Theme Toggle (☀️/🌙) + Settings (⚙️) -->
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:letterSpacing="-0.02"
+            android:text="Cabin Translate"
+            android:textColor="@color/text_primary"
+            android:textSize="21sp"
+            android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/btnOpenTwoWay"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="4dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Hội thoại 2 chiều"
+            android:padding="9dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_chat_twoway" />
+
+        <ImageButton
+            android:id="@+id/btnToggleTheme"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="4dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Đổi chế độ Sáng / Tối"
+            android:padding="9dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_moon" />
+
+        <ImageButton
+            android:id="@+id/btnOpenSettings"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Cài đặt"
+            android:padding="9dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_settings" />
+    </LinearLayout>
+
+    <!-- Centered Target Language Selector Pill -->
+    <LinearLayout
+        android:id="@+id/btnSelectTargetLang"
+        android:layout_width="wrap_content"
+        android:layout_height="40dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="16dp"
+        android:background="@drawable/bg_pill_lang"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="16dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Dịch sang: "
+            android:textColor="@color/text_muted"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/tvSelectedTargetLang"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:maxWidth="180dp"
+            android:text="Tiếng Việt"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:text="▾"
+            android:textColor="@color/text_muted"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- Warning Banner (only shown on DRM / network issues) -->
+    <TextView
+        android:id="@+id/tvWarningBanner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_card"
+        android:padding="12dp"
+        android:textColor="@color/accent_amber"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
+    <!-- 1-Tap Central Focal Area -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:orientation="vertical">
+
+        <FrameLayout
+            android:id="@+id/btnToggleCabin"
+            android:layout_width="116dp"
+            android:layout_height="116dp"
+            android:background="@drawable/bg_circle_primary"
+            android:clickable="true"
+            android:contentDescription="Bắt đầu hoặc dừng dịch"
+            android:elevation="2dp"
+            android:focusable="true">
+
+            <ImageView
+                android:id="@+id/ivHeroIcon"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_mic_large" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/tvHeroLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="Bắt đầu dịch"
+            android:textColor="@color/text_primary"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvStatusPill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Tự nhận diện hơn 70 ngôn ngữ"
+            android:textColor="@color/text_muted"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- Quiet Live Subtitle Card -->
+    <LinearLayout
+        android:id="@+id/cardLiveCaption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_card"
+        android:orientation="vertical"
+        android:padding="16dp">
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <LinearLayout
+            <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="🎙️ Cabin Translate"
-                    android:textColor="@color/text_primary"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvStatusPill"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="● Sẵn sàng dịch video trực tiếp"
-                    android:textColor="@color/accent_green"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/btnOpenTwoWay"
-                android:layout_width="42dp"
-                android:layout_height="42dp"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_card"
-                android:contentDescription="Dịch giao tiếp 2 chiều (Họp / Phỏng vấn)"
-                android:gravity="center"
-                android:text="🗣️"
-                android:textSize="18sp" />
-
-            <TextView
-                android:id="@+id/btnToggleTheme"
-                android:layout_width="42dp"
-                android:layout_height="42dp"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_card"
-                android:contentDescription="Đổi chế độ Sáng / Tối"
-                android:gravity="center"
-                android:text="☀️"
-                android:textSize="18sp" />
-
-            <TextView
-                android:id="@+id/btnOpenSettings"
-                android:layout_width="42dp"
-                android:layout_height="42dp"
-                android:background="@drawable/bg_card"
-                android:contentDescription="Cài đặt nâng cao"
-                android:gravity="center"
-                android:text="⚙️"
-                android:textSize="18sp" />
-        </LinearLayout>
-
-        <!-- Warning Banner (only shown on DRM/network issues) -->
-        <TextView
-            android:id="@+id/tvWarningBanner"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/bg_card"
-            android:padding="12dp"
-            android:textColor="@color/accent_amber"
-            android:textSize="13sp"
-            android:visibility="gone" />
-
-        <!-- Streamlined Unified Setup Card (Auto-Detect 70+ Input Languages -> Target Language & Voice) -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:background="@drawable/bg_card"
-            android:orientation="vertical"
-            android:padding="16dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_chip"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="4dp"
-                android:text="🌐 Tự động nhận diện 70+ ngôn ngữ video"
-                android:textColor="@color/text_muted"
-                android:textSize="11sp"
+                android:text="Phụ đề trực tiếp"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/btnOpenSummary"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:text="Dịch video sang (78 ngôn ngữ)"
+                android:paddingVertical="2dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="0dp"
+                android:text="Lịch sử ›"
                 android:textColor="@color/text_muted"
-                android:textSize="12sp" />
-
-            <LinearLayout
-                android:id="@+id/btnSelectTargetLang"
-                android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:layout_marginTop="4dp"
-                android:background="@drawable/bg_chip"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp">
-
-                <TextView
-                    android:id="@+id/tvSelectedTargetLang"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="🇻🇳 Tiếng Việt (Vietnamese)"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="▼"
-                    android:textColor="@color/text_muted"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="Giọng thuyết minh"
-                android:textColor="@color/text_muted"
-                android:textSize="12sp" />
-
-            <Spinner
-                android:id="@+id/spVoice"
-                android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:layout_marginTop="2dp" />
-
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/swShowOverlay"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:checked="true"
-                android:text="Hiển thị bong bóng nổi trên màn hình"
-                android:textColor="@color/text_primary"
                 android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- Hero Primary Action Button (Single Toggle: Start / Stop) -->
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnToggleCabin"
+        <ProgressBar
+            android:id="@+id/pbAudioVu"
+            style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
-            android:layout_height="58dp"
-            android:layout_marginTop="16dp"
-            android:backgroundTint="@color/accent_blue"
-            android:text="🎙️ Bắt đầu Dịch Cabin"
-            android:textAllCaps="false"
-            android:textColor="@android:color/white"
-            android:textSize="16sp"
-            android:textStyle="bold"
-            app:cornerRadius="16dp" />
+            android:layout_height="3dp"
+            android:layout_marginTop="8dp"
+            android:max="100"
+            android:progress="0"
+            android:progressTint="@color/accent_blue"
+            android:visibility="gone" />
 
-        <!-- Clean Live Subtitle Preview + AI Summary Card -->
-        <LinearLayout
-            android:id="@+id/cardLiveCaption"
+        <TextView
+            android:id="@+id/tvLastTarget"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:background="@drawable/bg_card"
-            android:orientation="vertical"
-            android:padding="16dp">
+            android:layout_marginTop="8dp"
+            android:ellipsize="end"
+            android:lineSpacingExtra="2dp"
+            android:maxLines="3"
+            android:text="Chạm nút phía trên rồi mở YouTube hoặc video bất kỳ để bắt đầu nghe thuyết minh."
+            android:textColor="@color/text_muted"
+            android:textSize="14sp" />
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+        <TextView
+            android:id="@+id/tvLastSource"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="@color/text_muted"
+            android:textSize="12sp"
+            android:visibility="gone" />
 
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Phụ đề trực tiếp"
-                    android:textColor="@color/text_muted"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/btnOpenSummary"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_chip"
-                    android:paddingHorizontal="10dp"
-                    android:paddingVertical="5dp"
-                    android:text="✨ Lịch sử &amp; Tóm tắt"
-                    android:textColor="@color/accent_blue"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <ProgressBar
-                android:id="@+id/pbAudioVu"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent"
-                android:layout_height="6dp"
-                android:layout_marginTop="10dp"
-                android:max="100"
-                android:progress="0"
-                android:progressTint="@color/accent_green" />
-
-            <TextView
-                android:id="@+id/tvLastTarget"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="Nhấn &quot;Bắt đầu Dịch Cabin&quot; rồi mở video YouTube hoặc trình duyệt để nghe thuyết minh trực tiếp."
-                android:textColor="@color/text_caption"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tvLastSource"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:textColor="@color/text_muted"
-                android:textSize="12sp"
-                android:visibility="gone" />
-
-            <!-- Hidden Developer / Thesis Telemetry Line (toggled in Gear Settings) -->
-            <TextView
-                android:id="@+id/tvMetrics"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:background="@color/surface_deep"
-                android:padding="8dp"
-                android:text="ASR: — ms | Dịch: — ms | TTS: — ms | Tổng: — ms\nQ_dur: 0.0s | Tốc độ: 1.00x (normal)"
-                android:textColor="@color/text_muted"
-                android:textSize="11sp"
-                android:visibility="gone" />
-        </LinearLayout>
-
+        <!-- Hidden Technical Telemetry Line (toggled in Settings) -->
+        <TextView
+            android:id="@+id/tvMetrics"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_chip"
+            android:padding="8dp"
+            android:text="ASR: — ms | Dịch: — ms | TTS: — ms | Tổng: — ms"
+            android:textColor="@color/text_muted"
+            android:textSize="11sp"
+            android:visibility="gone" />
     </LinearLayout>
-</ScrollView>
+
+</LinearLayout>

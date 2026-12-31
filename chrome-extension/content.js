@@ -11,8 +11,8 @@
     container.id = "cabin-ext-subtitle-bar";
     container.innerHTML = `
       <div class="cabin-ext-head" id="cabin-ext-drag">
-        <span class="cabin-ext-badge" id="cabin-ext-badge">🎙️ Cabin Translate</span>
-        <button class="cabin-ext-hide" id="cabin-ext-hide" title="Ẩn phụ đề nổi">✕</button>
+        <span class="cabin-ext-badge" id="cabin-ext-badge">Cabin Translate</span>
+        <button class="cabin-ext-hide" id="cabin-ext-hide" title="Ẩn phụ đề nổi">×</button>
       </div>
       <div class="cabin-ext-target" id="cabin-ext-target">Đang lắng nghe âm thanh video...</div>
       <div class="cabin-ext-source" id="cabin-ext-source"></div>
@@ -72,9 +72,7 @@
       const badge = el.querySelector("#cabin-ext-badge");
       const tgt = el.querySelector("#cabin-ext-target");
       const src = el.querySelector("#cabin-ext-source");
-      badge.textContent = msg.transport === "direct-edge"
-        ? "⚡ Cabin Translate (Google Edge)"
-        : "🎙️ Cabin Translate";
+      badge.textContent = "Cabin Translate";
       if (msg.target) tgt.textContent = msg.target;
       if (msg.source && !msg.source.startsWith("(Audio")) {
         src.textContent = msg.source;

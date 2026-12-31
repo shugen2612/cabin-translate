@@ -10,7 +10,7 @@
         android:layout_width="match_parent"
         android:layout_height="44dp"
         android:background="@drawable/bg_chip"
-        android:hint="🔍 Tìm trong 78 ngôn ngữ (VD: Pháp, Nhật, Thai...)"
+        android:hint="Tìm trong 78 ngôn ngữ (VD: Pháp, Nhật, Thai...)"
         android:imeOptions="actionSearch"
         android:inputType="text"
         android:paddingHorizontal="12dp"

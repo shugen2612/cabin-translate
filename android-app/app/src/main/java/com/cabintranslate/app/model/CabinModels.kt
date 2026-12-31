@@ -25,7 +25,7 @@ data class CabinConfig(
     val adaptivePacingEnabled: Boolean = true,
     val showOverlay: Boolean = true,
     val showTelemetry: Boolean = false,
-    val themeMode: String = "dark", // "dark" | "light"
+    val themeMode: String = "light", // "light" | "dark"
     val glossary: String = "",
     val directEdgeEnabled: Boolean = true,
     val speakerMode: String = "auto", // "auto" | "multi_speaker" | "single_voice"
@@ -158,7 +158,7 @@ object CabinPrefs {
             adaptivePacingEnabled = sp.getBoolean("adaptivePacingEnabled", true),
             showOverlay = sp.getBoolean("showOverlay", true),
             showTelemetry = sp.getBoolean("showTelemetry", false),
-            themeMode = sp.getString("themeMode", "dark") ?: "dark",
+            themeMode = sp.getString("themeMode", "light") ?: "light",
             glossary = sp.getString("glossary", "") ?: "",
             directEdgeEnabled = sp.getBoolean("directEdgeEnabled", true),
             speakerMode = sp.getString("speakerMode", "auto") ?: "auto",

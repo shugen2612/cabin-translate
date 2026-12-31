@@ -5,9 +5,10 @@
     android:layout_height="wrap_content"
     android:background="@drawable/bg_overlay_panel"
     android:orientation="vertical"
-    android:padding="10dp">
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="10dp">
 
-    <!-- Compact Single-Row Header: Status + Target Lang Chip + Pause/Mute/Collapse/Hide/Stop -->
+    <!-- Discreet Single-Row Caption Control Bar -->
     <LinearLayout
         android:id="@+id/overlayHeader"
         android:layout_width="match_parent"
@@ -17,49 +18,51 @@
 
         <TextView
             android:id="@+id/tvOverlayStatus"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="🟢 Cabin"
-            android:textColor="@color/text_primary"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:text="●"
+            android:textColor="@color/accent_green"
+            android:textSize="10sp" />
 
         <TextView
             android:id="@+id/btnOverlayCycleLang"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="3dp"
-            android:background="@drawable/bg_chip"
+            android:layout_marginStart="6dp"
             android:contentDescription="Đổi nhanh ngôn ngữ dịch ra"
-            android:paddingHorizontal="6dp"
-            android:paddingVertical="3dp"
-            android:text="→ VI"
-            android:textColor="@color/accent_blue"
+            android:paddingHorizontal="4dp"
+            android:paddingVertical="2dp"
+            android:text="VI"
+            android:textColor="@color/overlay_muted"
             android:textSize="11sp"
             android:textStyle="bold" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
 
         <TextView
             android:id="@+id/btnOverlayPause"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:contentDescription="Tạm dừng hoặc tiếp tục"
-            android:paddingHorizontal="5dp"
-            android:paddingVertical="3dp"
+            android:paddingHorizontal="6dp"
+            android:paddingVertical="2dp"
             android:text="⏸"
-            android:textSize="14sp" />
+            android:textColor="@color/overlay_text"
+            android:textSize="13sp" />
 
         <TextView
             android:id="@+id/btnOverlayMute"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:contentDescription="Tắt hoặc bật tiếng dịch"
-            android:paddingHorizontal="5dp"
-            android:paddingVertical="3dp"
-            android:text="🔊"
-            android:textSize="14sp" />
+            android:paddingHorizontal="6dp"
+            android:paddingVertical="2dp"
+            android:text="Tiếng"
+            android:textColor="@color/overlay_muted"
+            android:textSize="11sp" />
 
         <TextView
             android:id="@+id/btnOverlayCollapse"
@@ -67,40 +70,37 @@
             android:layout_height="wrap_content"
             android:contentDescription="Thu gọn hoặc mở rộng khung nổi"
             android:paddingHorizontal="5dp"
-            android:paddingVertical="3dp"
+            android:paddingVertical="2dp"
             android:text="—"
-            android:textColor="@color/text_muted"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            android:textColor="@color/overlay_muted"
+            android:textSize="13sp" />
 
         <TextView
             android:id="@+id/btnOverlayHide"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="2dp"
-            android:background="@drawable/bg_chip"
-            android:contentDescription="Ẩn bong bóng nổi (vẫn tiếp tục dịch ngầm)"
+            android:contentDescription="Ẩn bong bóng nổi (vẫn dịch ngầm)"
             android:paddingHorizontal="6dp"
-            android:paddingVertical="3dp"
+            android:paddingVertical="2dp"
             android:text="Ẩn"
-            android:textColor="@color/text_muted"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textColor="@color/overlay_muted"
+            android:textSize="11sp" />
 
         <TextView
             android:id="@+id/btnOverlayStop"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:contentDescription="Dừng Dịch Cabin"
-            android:paddingHorizontal="5dp"
-            android:paddingVertical="3dp"
-            android:text="✕"
-            android:textColor="@color/accent_red"
-            android:textSize="14sp"
+            android:paddingStart="6dp"
+            android:paddingEnd="2dp"
+            android:paddingVertical="2dp"
+            android:text="×"
+            android:textColor="@color/overlay_muted"
+            android:textSize="16sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Live Translated Subtitle / DRM Warning Body -->
+    <!-- Crisp Native-Style White Subtitle Body -->
     <LinearLayout
         android:id="@+id/overlayBody"
         android:layout_width="match_parent"
@@ -113,11 +113,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
+            android:lineSpacingExtra="2dp"
             android:maxLines="3"
             android:text="Đang lắng nghe âm thanh video..."
-            android:textColor="@color/text_caption"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textColor="@color/overlay_text"
+            android:textSize="14sp" />
 
         <TextView
             android:id="@+id/tvOverlayMeta"
@@ -125,7 +125,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="Độ trễ: — ms | Hàng đợi: 0.0s"
-            android:textColor="@color/text_muted"
+            android:textColor="@color/overlay_muted"
             android:textSize="10sp"
             android:visibility="gone" />
     </LinearLayout>
