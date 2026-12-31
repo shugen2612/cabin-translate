@@ -30,8 +30,9 @@ class PlaybackAudioCapturer(
     companion object {
         private const val TAG = "PlaybackAudioCapturer"
         const val SAMPLE_RATE = 16000
-        // 64ms low-latency chunk @ 16kHz * 2 bytes/sample = 2048 bytes
-        const val CHUNK_BYTES = 2048
+        // 100ms chunk @ 16kHz * 2 bytes/sample = 3200 bytes (matches Gemini Live optimal framing
+        // and cuts mobile Wi-Fi/TCP packet overhead by 36% vs 64ms chunks)
+        const val CHUNK_BYTES = 3200
     }
 
     @Volatile

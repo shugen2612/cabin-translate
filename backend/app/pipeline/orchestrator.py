@@ -137,7 +137,7 @@ class CabinSessionPipeline:
 
     def update_config(self, updates: dict) -> SessionConfig:
         data = self.config.model_dump()
-        for key in ("source_lang", "target_lang", "domain", "voice", "pacing_mode", "adaptive_pacing_enabled"):
+        for key in ("source_lang", "target_lang", "domain", "voice", "pacing_mode", "adaptive_pacing_enabled", "glossary"):
             if key in updates and updates[key] is not None:
                 data[key] = updates[key]
         old_pair = (self.config.source_lang, self.config.target_lang)
@@ -285,6 +285,7 @@ class CabinSessionPipeline:
                     pacing_mode=pacing,
                     source_lang=self.config.source_lang,
                     target_lang=self.config.target_lang,
+                    glossary=self.config.glossary,
                 )
                 if not target_text:
                     continue

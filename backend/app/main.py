@@ -24,9 +24,17 @@ from app.config import (
 from app.pipeline.asr import BaseASR, create_asr
 from app.pipeline.live_e2e import GeminiLiveTranslateSession
 from app.pipeline.orchestrator import CabinSessionPipeline
+from app.pipeline.summarizer import summarize_session
 from app.pipeline.translator import BaseTranslator, create_translator
 from app.pipeline.tts import MultiEngineTTS
-from app.schemas import CabinSegmentEvent, LatencyMetrics, StatusEvent, TextTestRequest
+from app.schemas import (
+    CabinSegmentEvent,
+    LatencyMetrics,
+    StatusEvent,
+    SummarizeRequest,
+    SummarizeResponse,
+    TextTestRequest,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -89,10 +97,12 @@ MAX_WS_GLOBAL = 20
 TEST_TEXT_MAX_CHARS = 1500
 TEST_TEXT_RATE_LIMIT = 12  # max requests per IP per 60 seconds
 TEST_TEXT_WINDOW_SEC = 60.0
+SUMMARIZE_RATE_LIMIT = 6  # max AI summary requests per IP per 60 seconds
 
 _ws_active_global = 0
 _ws_active_by_ip: dict[str, int] = {}
 _test_text_hits: dict[str, deque[float]] = {}
+_summarize_hits: dict[str, deque[float]] = {}
 
 
 def _extract_client_ip(headers, client) -> str:
@@ -106,17 +116,21 @@ def _extract_client_ip(headers, client) -> str:
     return "unknown"
 
 
-def _check_test_text_rate_limit(ip: str) -> None:
+def _check_rate_limit(bucket: dict[str, deque[float]], ip: str, limit: int) -> None:
     now = time.monotonic()
-    hits = _test_text_hits.setdefault(ip, deque())
+    hits = bucket.setdefault(ip, deque())
     while hits and (now - hits[0]) > TEST_TEXT_WINDOW_SEC:
         hits.popleft()
-    if len(hits) >= TEST_TEXT_RATE_LIMIT:
+    if len(hits) >= limit:
         raise HTTPException(
             status_code=429,
             detail="Quá nhiều yêu cầu trong 1 phút. Vui lòng thử lại sau ít giây.",
         )
     hits.append(now)
+
+
+def _check_test_text_rate_limit(ip: str) -> None:
+    _check_rate_limit(_test_text_hits, ip, TEST_TEXT_RATE_LIMIT)
 
 
 app = FastAPI(
@@ -185,6 +199,7 @@ async def test_text(req: TextTestRequest, request: Request):
         source_lang=req.source_lang,
         target_lang=req.target_lang,
         max_output_tokens=600,
+        glossary=req.glossary,
     )
     audio_bytes, audio_mime, tts_ms = await tts_engine.synthesize(
         text=target_text,
@@ -209,6 +224,23 @@ async def test_text(req: TextTestRequest, request: Request):
             tts_ms=round(tts_ms, 1),
             total_ms=round(total_ms, 1),
         ),
+    )
+
+
+@app.post("/api/summarize", response_model=SummarizeResponse)
+async def summarize_endpoint(req: SummarizeRequest, request: Request):
+    """Generate a concise AI video/lecture summary + key vocabulary from bilingual history."""
+    client_ip = _extract_client_ip(request.headers, request.client)
+    _check_rate_limit(_summarize_hits, client_ip, SUMMARIZE_RATE_LIMIT)
+    if not req.entries:
+        raise HTTPException(status_code=400, detail="Chưa có dữ liệu phụ đề nào để tóm tắt.")
+    trimmed = req.entries[-500:]
+    return await summarize_session(
+        entries=trimmed,
+        source_lang=req.source_lang,
+        target_lang=req.target_lang,
+        api_key=settings.gemini_api_key,
+        model=settings.gemini_model,
     )
 
 

@@ -137,6 +137,7 @@ class CabinWebSocketClient(
             put("domain", config.domain)
             put("voice", config.voice)
             put("adaptive_pacing_enabled", config.adaptivePacingEnabled)
+            put("glossary", config.glossary.trim())
         }
         webSocket?.send(payload.toString())
     }
@@ -152,8 +153,11 @@ class CabinWebSocketClient(
     }
 
     fun sendAudioChunk(pcmBytes: ByteArray, length: Int) {
+        val ws = webSocket ?: return
         if (!isOpen || length <= 0) return
-        webSocket?.send(pcmBytes.toByteString(0, length))
+        // Drop chunk if >1s of unsent PCM is already backed up in OkHttp during a mobile network stall
+        if (ws.queueSize() > 32768L) return
+        ws.send(pcmBytes.toByteString(0, length))
     }
 
     fun disconnect() {

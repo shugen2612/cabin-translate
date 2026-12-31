@@ -11,12 +11,19 @@ const el = {
   btnMic: document.getElementById("btn-mic"),
   btnStop: document.getElementById("btn-stop"),
   btnReset: document.getElementById("btn-reset"),
+  btnSummarize: document.getElementById("btn-summarize"),
   btnExport: document.getElementById("btn-export"),
   selSrcLang: document.getElementById("sel-src-lang"),
   selTgtLang: document.getElementById("sel-tgt-lang"),
   btnSwapLang: document.getElementById("btn-swap-lang"),
   selMode: document.getElementById("sel-mode"),
   selVoice: document.getElementById("sel-voice"),
+  txtGlossary: document.getElementById("txt-glossary"),
+  summaryPanel: document.getElementById("summary-panel"),
+  summaryTitle: document.getElementById("summary-title"),
+  summaryBody: document.getElementById("summary-body"),
+  btnCopySummary: document.getElementById("btn-copy-summary"),
+  btnCloseSummary: document.getElementById("btn-close-summary"),
   rngOrigVol: document.getElementById("rng-orig-vol"),
   lblOrigVol: document.getElementById("lbl-orig-vol"),
   chkPacing: document.getElementById("chk-pacing"),
@@ -331,6 +338,7 @@ function sendConfig() {
       target_lang: el.selTgtLang.value,
       voice: el.selVoice.value,
       adaptive_pacing_enabled: el.chkPacing.checked,
+      glossary: (el.txtGlossary?.value || "").trim(),
     }));
   }
 }
@@ -510,6 +518,13 @@ el.selMode.addEventListener("change", () => {
   sendConfig();
 });
 el.selVoice.addEventListener("change", sendConfig);
+if (el.txtGlossary) {
+  el.txtGlossary.value = localStorage.getItem("cabin_glossary") || "";
+  el.txtGlossary.addEventListener("change", () => {
+    localStorage.setItem("cabin_glossary", el.txtGlossary.value.trim());
+    sendConfig();
+  });
+}
 el.rngOrigVol.addEventListener("input", () => {
   el.lblOrigVol.textContent = `${el.rngOrigVol.value}%`;
   updateDuckingGain();
@@ -539,6 +554,7 @@ el.btnQuick.addEventListener("click", async () => {
         target_lang: el.selTgtLang.value,
         voice: el.selVoice.value,
         pacing_mode: "normal",
+        glossary: (el.txtGlossary?.value || "").trim(),
       }),
     });
     const data = await res.json();
@@ -550,6 +566,90 @@ el.btnQuick.addEventListener("click", async () => {
     el.btnQuick.disabled = false;
     el.btnQuick.textContent = "Dịch & Đọc ngay";
   }
+});
+
+let lastSummaryPlainText = "";
+
+el.btnSummarize?.addEventListener("click", async () => {
+  if (experimentRows.length === 0) {
+    showBanner("Chưa có phụ đề nào trong phiên này để AI tóm tắt. Hãy dịch ít nhất vài câu trước nhé!");
+    return;
+  }
+  showBanner("");
+  el.btnSummarize.disabled = true;
+  el.btnSummarize.textContent = "⏳ Đang tóm tắt...";
+  try {
+    const res = await fetch("/api/summarize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        entries: experimentRows.map((r) => ({
+          source: r.source_en || "",
+          target: r.target_vi || "",
+        })),
+        source_lang: el.selSrcLang.value,
+        target_lang: el.selTgtLang.value,
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    el.summaryTitle.textContent = `✨ ${data.title} (${data.segment_count} đoạn)`;
+    const pointsHtml = (data.summary_points || [])
+      .map((p) => `<li>${escapeHtml(p)}</li>`)
+      .join("");
+    const vocabHtml = (data.vocabulary || []).length
+      ? `<div><strong>📚 Từ vựng &amp; thuật ngữ đáng chú ý:</strong></div>
+         <div class="vocab-grid">
+           ${data.vocabulary
+             .map(
+               (v) => `<div class="vocab-chip">
+                 <strong>${escapeHtml(v.term)}</strong>: ${escapeHtml(v.meaning)}
+                 ${v.note ? `<div class="vocab-note">${escapeHtml(v.note)}</div>` : ""}
+               </div>`
+             )
+             .join("")}
+         </div>`
+      : "";
+    el.summaryBody.innerHTML = `<div><strong>📌 Ý chính:</strong></div><ul>${pointsHtml}</ul>${vocabHtml}`;
+    el.summaryPanel.classList.remove("hidden");
+
+    const lines = [
+      `✨ ${data.title}`,
+      "",
+      "📌 Ý chính:",
+      ...(data.summary_points || []).map((p) => `- ${p}`),
+    ];
+    if ((data.vocabulary || []).length) {
+      lines.push("", "📚 Từ vựng & thuật ngữ:");
+      data.vocabulary.forEach((v) =>
+        lines.push(`- ${v.term}: ${v.meaning}${v.note ? ` (${v.note})` : ""}`)
+      );
+    }
+    lastSummaryPlainText = lines.join("\n");
+  } catch (err) {
+    showBanner(`Lỗi tóm tắt AI: ${err.message}`);
+  } finally {
+    el.btnSummarize.disabled = false;
+    el.btnSummarize.textContent = "✨ Tóm tắt AI & Từ vựng";
+  }
+});
+
+el.btnCopySummary?.addEventListener("click", async () => {
+  if (!lastSummaryPlainText) return;
+  try {
+    await navigator.clipboard.writeText(lastSummaryPlainText);
+    el.btnCopySummary.textContent = "✅ Đã chép";
+    setTimeout(() => (el.btnCopySummary.textContent = "📋 Sao chép"), 1600);
+  } catch {
+    showBanner("Không thể tự động sao chép vào clipboard trên trình duyệt này.");
+  }
+});
+
+el.btnCloseSummary?.addEventListener("click", () => {
+  el.summaryPanel.classList.add("hidden");
 });
 
 el.btnExport.addEventListener("click", () => {

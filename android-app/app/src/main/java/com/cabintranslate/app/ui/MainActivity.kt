@@ -2,6 +2,8 @@ package com.cabintranslate.app.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -16,7 +18,10 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
+import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -26,9 +31,13 @@ import androidx.lifecycle.lifecycleScope
 import com.cabintranslate.app.R
 import com.cabintranslate.app.databinding.ActivityMainBinding
 import com.cabintranslate.app.model.CabinConfig
+import com.cabintranslate.app.model.CabinHistoryStore
 import com.cabintranslate.app.model.CabinPrefs
 import com.cabintranslate.app.model.CabinStateBus
 import com.cabintranslate.app.model.DEFAULT_CLOUD_SERVER
+import com.cabintranslate.app.model.SummaryResult
+import com.cabintranslate.app.model.TranscriptItem
+import com.cabintranslate.app.network.CabinSummaryClient
 import com.cabintranslate.app.service.CabinCaptureService
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -47,6 +56,8 @@ class MainActivity : AppCompatActivity() {
     private var currentMode: String = "live_e2e"
     private var currentThemeMode: String = "dark"
     private var showTelemetry: Boolean = false
+    private var currentGlossary: String = ""
+    private var cachedSummary: SummaryResult? = null
 
     private val sourceLangCodes = listOf("en", "vi", "zh", "ja", "ko", "auto")
     private val sourceLangLabels = listOf(
@@ -160,10 +171,12 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        CabinHistoryStore.loadIfNeeded(this)
         setupSpinners()
         loadSavedConfig()
         bindActions()
         observeServiceState()
+        observeHistoryCount()
     }
 
     override fun onResume() {
@@ -208,6 +221,7 @@ class MainActivity : AppCompatActivity() {
         currentMode = cfg.mode
         currentThemeMode = cfg.themeMode
         showTelemetry = cfg.showTelemetry
+        currentGlossary = cfg.glossary
 
         binding.btnToggleTheme.text = if (currentThemeMode == "light") "🌙" else "☀️"
         binding.spSourceLang.setSelection(sourceLangCodes.indexOf(cfg.sourceLang).coerceAtLeast(0))
@@ -266,6 +280,7 @@ class MainActivity : AppCompatActivity() {
         showOverlay = binding.swShowOverlay.isChecked,
         showTelemetry = showTelemetry,
         themeMode = currentThemeMode,
+        glossary = currentGlossary,
     )
 
     private fun saveCurrentConfig() {
@@ -303,6 +318,10 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnOpenSettings.setOnClickListener {
             showSettingsDialog()
+        }
+
+        binding.btnOpenSummary.setOnClickListener {
+            showTranscriptSummaryDialog()
         }
 
         binding.btnModeE2E.setOnClickListener { selectMode("live_e2e") }
@@ -374,9 +393,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSettingsDialog() {
         val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_server_settings, null)
+        val etGlossary = dialogView.findViewById<EditText>(R.id.etDialogGlossary)
         val swTelemetry = dialogView.findViewById<MaterialSwitch>(R.id.swDialogTelemetry)
         val btnDialogBrowser = dialogView.findViewById<MaterialButton>(R.id.btnDialogOpenBrowser)
 
+        etGlossary.setText(currentGlossary)
         swTelemetry.isChecked = showTelemetry
 
         val dialog = MaterialAlertDialogBuilder(this)
@@ -384,10 +405,16 @@ class MainActivity : AppCompatActivity() {
             .setView(dialogView)
             .setNegativeButton("Đóng", null)
             .setPositiveButton("Lưu") { _, _ ->
+                currentGlossary = etGlossary.text.toString().trim().take(600)
                 showTelemetry = swTelemetry.isChecked
                 binding.tvMetrics.visibility = if (showTelemetry) View.VISIBLE else View.GONE
                 saveCurrentConfig()
                 pushLiveConfigIfRunning()
+                Toast.makeText(
+                    this,
+                    if (currentGlossary.isNotEmpty()) "Đã lưu cài đặt & từ điển thuật ngữ!" else "Đã lưu cài đặt.",
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
             .create()
 
@@ -396,6 +423,164 @@ class MainActivity : AppCompatActivity() {
             saveCurrentConfig()
             startActivity(Intent(this, InAppBrowserActivity::class.java))
         }
+        dialog.show()
+    }
+
+    private fun observeHistoryCount() {
+        lifecycleScope.launch {
+            CabinHistoryStore.items.collectLatest { list ->
+                binding.btnOpenSummary.text = if (list.isEmpty()) {
+                    "✨ Lịch sử & Tóm tắt"
+                } else {
+                    "✨ Lịch sử (${list.size}) & Tóm tắt"
+                }
+            }
+        }
+    }
+
+    private fun formatHistoryText(items: List<TranscriptItem>): String {
+        if (items.isEmpty()) {
+            return "Chưa có phụ đề nào được ghi lại. Hãy bật Dịch Cabin và mở một video bất kỳ."
+        }
+        val sb = StringBuilder()
+        items.forEachIndexed { idx, item ->
+            sb.append("#").append(idx + 1)
+            if (item.timeLabel.isNotBlank()) {
+                sb.append(" [").append(item.timeLabel).append("]")
+            }
+            sb.append("\n")
+            if (item.sourceText.isNotBlank() && !item.sourceText.startsWith("(Audio")) {
+                sb.append("Gốc: ").append(item.sourceText).append("\n")
+            }
+            if (item.targetText.isNotBlank()) {
+                sb.append("Dịch: ").append(item.targetText).append("\n")
+            }
+            if (idx < items.lastIndex) sb.append("\n")
+        }
+        return sb.toString()
+    }
+
+    private fun formatSummaryBody(summary: SummaryResult): String {
+        val sb = StringBuilder()
+        sb.append("📌 Ý chính:\n")
+        summary.summaryPoints.forEach { pt ->
+            sb.append("• ").append(pt).append("\n")
+        }
+        if (summary.vocabulary.isNotEmpty()) {
+            sb.append("\n📚 Từ vựng & thuật ngữ:\n")
+            summary.vocabulary.forEach { v ->
+                sb.append("• ").append(v.term).append(": ").append(v.meaning)
+                if (v.note.isNotBlank()) {
+                    sb.append(" (").append(v.note).append(")")
+                }
+                sb.append("\n")
+            }
+        }
+        return sb.toString().trim()
+    }
+
+    private fun buildExportText(summary: SummaryResult?, items: List<TranscriptItem>): String {
+        val sb = StringBuilder()
+        if (summary != null) {
+            sb.append("✨ ").append(summary.title).append("\n\n")
+            sb.append(formatSummaryBody(summary)).append("\n\n")
+            sb.append("---\n\n")
+        }
+        sb.append("📜 Bản ghi phụ đề song ngữ (").append(items.size).append(" câu):\n\n")
+        sb.append(formatHistoryText(items))
+        return sb.toString()
+    }
+
+    private fun showTranscriptSummaryDialog() {
+        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_transcript_summary, null)
+        val btnRunSummary = dialogView.findViewById<MaterialButton>(R.id.btnDialogRunSummary)
+        val cardAiSummary = dialogView.findViewById<LinearLayout>(R.id.cardDialogAiSummary)
+        val tvSummaryTitle = dialogView.findViewById<TextView>(R.id.tvDialogSummaryTitle)
+        val tvSummaryBody = dialogView.findViewById<TextView>(R.id.tvDialogSummaryBody)
+        val btnCopy = dialogView.findViewById<MaterialButton>(R.id.btnDialogCopyAll)
+        val btnShare = dialogView.findViewById<MaterialButton>(R.id.btnDialogShareAll)
+        val btnClear = dialogView.findViewById<MaterialButton>(R.id.btnDialogClearHistory)
+        val tvHistoryHeader = dialogView.findViewById<TextView>(R.id.tvDialogHistoryHeader)
+        val tvHistoryBody = dialogView.findViewById<TextView>(R.id.tvDialogHistoryBody)
+
+        fun renderHistory() {
+            val items = CabinHistoryStore.items.value
+            tvHistoryHeader.text = "📜 Lịch sử phụ đề song ngữ (${items.size} câu)"
+            tvHistoryBody.text = formatHistoryText(items)
+            val existing = cachedSummary
+            if (existing != null && items.isNotEmpty()) {
+                cardAiSummary.visibility = View.VISIBLE
+                tvSummaryTitle.text = "✨ ${existing.title} (${existing.segmentCount} đoạn)"
+                tvSummaryBody.text = formatSummaryBody(existing)
+            } else {
+                cardAiSummary.visibility = View.GONE
+            }
+        }
+
+        renderHistory()
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("📝 Lịch sử & Tóm tắt AI")
+            .setView(dialogView)
+            .setPositiveButton("Đóng", null)
+            .create()
+
+        btnRunSummary.setOnClickListener {
+            val items = CabinHistoryStore.items.value
+            if (items.isEmpty()) {
+                Toast.makeText(this, "Chưa có câu dịch nào để AI tóm tắt!", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            btnRunSummary.isEnabled = false
+            btnRunSummary.text = "⏳ AI đang phân tích nội dung..."
+            lifecycleScope.launch {
+                try {
+                    val result = CabinSummaryClient.summarize(readConfigFromUi(), items)
+                    cachedSummary = result
+                    cardAiSummary.visibility = View.VISIBLE
+                    tvSummaryTitle.text = "✨ ${result.title} (${result.segmentCount} đoạn)"
+                    tvSummaryBody.text = formatSummaryBody(result)
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "Lỗi tóm tắt AI: ${e.message}", Toast.LENGTH_LONG).show()
+                } finally {
+                    btnRunSummary.isEnabled = true
+                    btnRunSummary.text = "✨ Tóm tắt ý chính & Từ vựng bằng AI"
+                }
+            }
+        }
+
+        btnCopy.setOnClickListener {
+            val items = CabinHistoryStore.items.value
+            if (items.isEmpty() && cachedSummary == null) {
+                Toast.makeText(this, "Chưa có nội dung để sao chép.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("Cabin Translate Notes", buildExportText(cachedSummary, items)))
+            Toast.makeText(this, "Đã sao chép bản ghi & tóm tắt!", Toast.LENGTH_SHORT).show()
+        }
+
+        btnShare.setOnClickListener {
+            val items = CabinHistoryStore.items.value
+            if (items.isEmpty() && cachedSummary == null) {
+                Toast.makeText(this, "Chưa có nội dung để chia sẻ.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, cachedSummary?.title ?: "Ghi chú Cabin Translate")
+                putExtra(Intent.EXTRA_TEXT, buildExportText(cachedSummary, items))
+            }
+            startActivity(Intent.createChooser(shareIntent, "Chia sẻ bản ghi & tóm tắt"))
+        }
+
+        btnClear.setOnClickListener {
+            CabinHistoryStore.clear(this)
+            cachedSummary = null
+            renderHistory()
+            Toast.makeText(this, "Đã xóa lịch sử phụ đề.", Toast.LENGTH_SHORT).show()
+        }
+
         dialog.show()
     }
 

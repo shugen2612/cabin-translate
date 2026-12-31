@@ -5,6 +5,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 const val DEFAULT_CLOUD_SERVER = "https://cabin-translate-backend.onrender.com"
 
@@ -20,7 +26,22 @@ data class CabinConfig(
     val showOverlay: Boolean = true,
     val showTelemetry: Boolean = false,
     val themeMode: String = "dark", // "dark" | "light"
+    val glossary: String = "",
 ) {
+    private fun baseHttpUrl(): String {
+        val raw = serverHost.trim().trimEnd('/')
+        val secure = raw.startsWith("https://", ignoreCase = true) || raw.startsWith("wss://", ignoreCase = true)
+        val clean = raw
+            .removePrefix("http://")
+            .removePrefix("https://")
+            .removePrefix("ws://")
+            .removePrefix("wss://")
+            .removeSuffix("/ws/cabin")
+            .trimEnd('/')
+        val scheme = if (secure) "https" else "http"
+        return "$scheme://$clean"
+    }
+
     fun buildWebSocketUrl(): String {
         val raw = serverHost.trim().trimEnd('/')
         val secure = raw.startsWith("https://", ignoreCase = true) || raw.startsWith("wss://", ignoreCase = true)
@@ -35,20 +56,30 @@ data class CabinConfig(
         return "$scheme://$clean/ws/cabin"
     }
 
-    fun buildHealthUrl(): String {
-        val raw = serverHost.trim().trimEnd('/')
-        val secure = raw.startsWith("https://", ignoreCase = true) || raw.startsWith("wss://", ignoreCase = true)
-        val clean = raw
-            .removePrefix("http://")
-            .removePrefix("https://")
-            .removePrefix("ws://")
-            .removePrefix("wss://")
-            .removeSuffix("/ws/cabin")
-            .trimEnd('/')
-        val scheme = if (secure) "https" else "http"
-        return "$scheme://$clean/health"
-    }
+    fun buildHealthUrl(): String = "${baseHttpUrl()}/health"
+
+    fun buildSummarizeUrl(): String = "${baseHttpUrl()}/api/summarize"
 }
+
+data class TranscriptItem(
+    val timeLabel: String,
+    val sourceText: String,
+    val targetText: String,
+)
+
+data class SummaryVocabItem(
+    val term: String,
+    val meaning: String,
+    val note: String = "",
+)
+
+data class SummaryResult(
+    val title: String,
+    val summaryPoints: List<String>,
+    val vocabulary: List<SummaryVocabItem>,
+    val segmentCount: Int,
+    val backend: String,
+)
 
 data class CabinSegment(
     val segmentId: Int,
@@ -123,6 +154,7 @@ object CabinPrefs {
             showOverlay = sp.getBoolean("showOverlay", true),
             showTelemetry = sp.getBoolean("showTelemetry", false),
             themeMode = sp.getString("themeMode", "dark") ?: "dark",
+            glossary = sp.getString("glossary", "") ?: "",
         )
     }
 
@@ -138,6 +170,95 @@ object CabinPrefs {
             .putBoolean("showOverlay", config.showOverlay)
             .putBoolean("showTelemetry", config.showTelemetry)
             .putString("themeMode", config.themeMode)
+            .putString("glossary", config.glossary.trim().take(600))
             .apply()
+    }
+}
+
+object CabinHistoryStore {
+    private const val FILE_NAME = "cabin_transcript_history.json"
+    private const val MAX_ITEMS = 300
+
+    private val lock = Any()
+    private var loaded = false
+    private val _items = MutableStateFlow<List<TranscriptItem>>(emptyList())
+    val items: StateFlow<List<TranscriptItem>> = _items.asStateFlow()
+
+    fun loadIfNeeded(context: Context) {
+        synchronized(lock) {
+            if (loaded) return
+            loaded = true
+            try {
+                val file = File(context.applicationContext.filesDir, FILE_NAME)
+                if (!file.isFile) return
+                val arr = JSONArray(file.readText(Charsets.UTF_8))
+                val parsed = ArrayList<TranscriptItem>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val tgt = obj.optString("target", "").trim()
+                    val src = obj.optString("source", "").trim()
+                    if (tgt.isNotEmpty() || src.isNotEmpty()) {
+                        parsed.add(
+                            TranscriptItem(
+                                timeLabel = obj.optString("time", ""),
+                                sourceText = src,
+                                targetText = tgt,
+                            )
+                        )
+                    }
+                }
+                _items.value = parsed.takeLast(MAX_ITEMS)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun append(context: Context, sourceText: String, targetText: String) {
+        val cleanSrc = sourceText.trim()
+        val cleanTgt = targetText.trim()
+        if (cleanSrc.isEmpty() && cleanTgt.isEmpty()) return
+        loadIfNeeded(context)
+        val timeStr = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        val entry = TranscriptItem(timeStr, cleanSrc, cleanTgt)
+        val updated: List<TranscriptItem>
+        synchronized(lock) {
+            val cur = _items.value
+            val last = cur.lastOrNull()
+            if (last != null && last.targetText == cleanTgt && last.sourceText == cleanSrc) {
+                return
+            }
+            updated = (cur + entry).takeLast(MAX_ITEMS)
+            _items.value = updated
+            persistLocked(context, updated)
+        }
+    }
+
+    fun clear(context: Context) {
+        synchronized(lock) {
+            loaded = true
+            _items.value = emptyList()
+            try {
+                File(context.applicationContext.filesDir, FILE_NAME).delete()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun persistLocked(context: Context, list: List<TranscriptItem>) {
+        try {
+            val arr = JSONArray()
+            for (item in list) {
+                arr.put(
+                    JSONObject().apply {
+                        put("time", item.timeLabel)
+                        put("source", item.sourceText)
+                        put("target", item.targetText)
+                    }
+                )
+            }
+            File(context.applicationContext.filesDir, FILE_NAME)
+                .writeText(arr.toString(), Charsets.UTF_8)
+        } catch (_: Exception) {
+        }
     }
 }

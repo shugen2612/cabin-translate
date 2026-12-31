@@ -18,6 +18,7 @@ class SessionConfig(BaseModel):
     voice: str = "gtts:auto"
     pacing_mode: PacingMode = "normal"
     adaptive_pacing_enabled: bool = True
+    glossary: str = ""
 
 
 class LatencyMetrics(BaseModel):
@@ -57,3 +58,29 @@ class TextTestRequest(BaseModel):
     domain: DomainKey = "general"
     voice: str = "gtts:auto"
     pacing_mode: PacingMode = "normal"
+    glossary: str = ""
+
+
+class TranscriptEntry(BaseModel):
+    source: str = ""
+    target: str = ""
+
+
+class SummarizeRequest(BaseModel):
+    entries: list[TranscriptEntry]
+    source_lang: SourceLangKey = "en"
+    target_lang: TargetLangKey = "vi"
+
+
+class VocabItem(BaseModel):
+    term: str
+    meaning: str
+    note: str = ""
+
+
+class SummarizeResponse(BaseModel):
+    title: str
+    summary_points: list[str]
+    vocabulary: list[VocabItem]
+    segment_count: int
+    backend: str

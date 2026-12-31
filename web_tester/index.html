@@ -29,6 +29,7 @@
         <button id="btn-mic" class="btn btn-secondary">🎤 Bắt tiếng Micro</button>
         <button id="btn-stop" class="btn btn-danger" disabled>⏹ Dừng</button>
         <button id="btn-reset" class="btn btn-ghost">↺ Xóa ngữ cảnh</button>
+        <button id="btn-summarize" class="btn btn-accent">✨ Tóm tắt AI &amp; Từ vựng</button>
         <button id="btn-export" class="btn btn-ghost">📊 Xuất CSV số liệu</button>
       </div>
 
@@ -97,6 +98,30 @@
           <div class="vu-track"><div id="vu-bar" class="vu-bar"></div></div>
         </div>
       </div>
+
+      <div class="glossary-row">
+        <label class="field">
+          <span>📚 Từ điển thuật ngữ &amp; tên riêng (tùy chọn — tự động lưu)</span>
+          <input
+            type="text"
+            id="txt-glossary"
+            maxlength="600"
+            placeholder="VD: latency = độ trễ, Kubernetes = giữ nguyên, MrBeast = giữ nguyên..."
+          />
+        </label>
+      </div>
+    </section>
+
+    <!-- AI Summary & Key Vocabulary Panel -->
+    <section id="summary-panel" class="panel summary-panel hidden">
+      <div class="summary-header">
+        <strong id="summary-title">✨ Tóm tắt nội dung video bằng AI</strong>
+        <div class="summary-actions">
+          <button id="btn-copy-summary" class="btn btn-ghost btn-sm">📋 Sao chép</button>
+          <button id="btn-close-summary" class="btn btn-ghost btn-sm">✕</button>
+        </div>
+      </div>
+      <div id="summary-body" class="summary-body"></div>
     </section>
 
     <!-- Live Metrics -->

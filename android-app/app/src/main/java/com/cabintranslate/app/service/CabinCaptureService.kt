@@ -24,6 +24,7 @@ import com.cabintranslate.app.R
 import com.cabintranslate.app.audio.AdaptivePacingPlayer
 import com.cabintranslate.app.audio.PcmStreamPlayer
 import com.cabintranslate.app.audio.PlaybackAudioCapturer
+import com.cabintranslate.app.model.CabinHistoryStore
 import com.cabintranslate.app.model.CabinPrefs
 import com.cabintranslate.app.model.CabinStateBus
 import com.cabintranslate.app.network.CabinWebSocketClient
@@ -58,6 +59,8 @@ class CabinCaptureService : Service() {
     private var overlayController: FloatingOverlayController? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var lastPacingModeSent = "normal"
+    private var lastVuUpdateMs = 0L
+    private var lastVuSent = -1
 
     @Volatile
     private var isPaused = false
@@ -78,7 +81,9 @@ class CabinCaptureService : Service() {
                 val cfg = CabinPrefs.load(this)
                 pacingPlayer?.adaptivePacingEnabled = cfg.adaptivePacingEnabled
                 pacingPlayer?.baseSpeed = cfg.baseSpeed
+                pcmStreamPlayer?.adaptivePacingEnabled = cfg.adaptivePacingEnabled
                 pcmStreamPlayer?.playbackSpeed = if (cfg.mode == "live_e2e") 1.0f else cfg.baseSpeed
+                overlayController?.refreshPrefs()
                 CabinStateBus.update {
                     it.copy(
                         activeMode = cfg.mode,
@@ -172,7 +177,15 @@ class CabinCaptureService : Service() {
         pacingPlayer = player
 
         // 1b. Setup 24kHz PCM Stream Player for End-to-End Gemini 4 Live Translate mode
-        val livePcm = PcmStreamPlayer(this)
+        val livePcm = PcmStreamPlayer(this) { speed, mode, queueSec ->
+            if (CabinStateBus.state.value.activeMode == "live_e2e") {
+                CabinStateBus.update {
+                    it.copy(playbackSpeed = speed, pacingMode = mode, queueDurationSec = queueSec)
+                }
+            }
+        }
+        livePcm.adaptivePacingEnabled = config.adaptivePacingEnabled
+        livePcm.playbackSpeed = if (config.mode == "live_e2e") 1.0f else config.baseSpeed
         pcmStreamPlayer = livePcm
 
         // 2. Setup Floating Overlay Widget only if enabled by user AND SYSTEM_ALERT_WINDOW is granted
@@ -217,7 +230,12 @@ class CabinCaptureService : Service() {
                     onPcmChunk = { bytes, len, vu ->
                         if (!isPaused) {
                             wsClient?.sendAudioChunk(bytes, len)
-                            CabinStateBus.update { it.copy(vuLevel = vu) }
+                            val now = System.currentTimeMillis()
+                            if (vu != lastVuSent && (now - lastVuUpdateMs) >= 180L) {
+                                lastVuUpdateMs = now
+                                lastVuSent = vu
+                                CabinStateBus.update { it.copy(vuLevel = vu) }
+                            }
                         }
                     },
                     onError = { err ->
@@ -228,6 +246,7 @@ class CabinCaptureService : Service() {
                 audioCap.start()
             },
             onSegment = { seg ->
+                CabinHistoryStore.append(this, seg.sourceText, seg.targetText)
                 CabinStateBus.update {
                     it.copy(
                         warningText = "",
@@ -252,6 +271,7 @@ class CabinCaptureService : Service() {
                 }
             },
             onLiveTranscript = { seg ->
+                CabinHistoryStore.append(this, seg.sourceText, seg.targetText)
                 CabinStateBus.update {
                     it.copy(
                         warningText = "",
@@ -285,6 +305,9 @@ class CabinCaptureService : Service() {
             context = this,
             onTogglePause = {
                 isPaused = !isPaused
+                if (isPaused) {
+                    pcmStreamPlayer?.clearQueue()
+                }
                 CabinStateBus.update {
                     it.copy(
                         isPaused = isPaused,
@@ -309,6 +332,7 @@ class CabinCaptureService : Service() {
                 muted
             },
             onQuickSwitchMode = {
+                pcmStreamPlayer?.clearQueue()
                 val cur = CabinPrefs.load(this)
                 val nextMode = if (cur.mode == "live_e2e") "cascaded" else "live_e2e"
                 val nextVoice = if (nextMode == "live_e2e") "live:clone" else "gtts:auto"
@@ -327,6 +351,7 @@ class CabinCaptureService : Service() {
                 wsClient?.sendConfig(updated)
             },
             onQuickSwapLang = {
+                pcmStreamPlayer?.clearQueue()
                 val cur = CabinPrefs.load(this)
                 val newSrc = cur.targetLang
                 val newTgt = if (cur.sourceLang == "auto") "vi" else cur.sourceLang

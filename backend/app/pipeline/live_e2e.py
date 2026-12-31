@@ -64,8 +64,9 @@ class GeminiLiveTranslateSession:
         self._running = False
         self._reconnect_event = asyncio.Event()
 
-        # Lightweight AGC + DRM detector for quiet/blocked video sources
-        self._agc_peak = 0.08
+        # Fast-Ducking-Recovery AGC + DRM detector for quiet/ducked/blocked video sources
+        self._agc_rms = 0.06
+        self._prev_gain = 1.0
         self._zero_samples = 0
         self._drm_alert_sent = False
         self._drm_silence_samples = int(settings.sample_rate * settings.drm_silence_alert_sec)
@@ -105,7 +106,7 @@ class GeminiLiveTranslateSession:
             self._runner_task = None
 
     def update_config(self, updates: dict) -> SessionConfig:
-        old_key = (self.config.target_lang, self.config.domain, self.config.voice)
+        old_key = (self.config.target_lang, self.config.domain, self.config.voice, self.config.glossary.strip())
         data = self.config.model_dump()
         for key in (
             "mode",
@@ -115,18 +116,21 @@ class GeminiLiveTranslateSession:
             "voice",
             "pacing_mode",
             "adaptive_pacing_enabled",
+            "glossary",
         ):
             if key in updates and updates[key] is not None:
                 data[key] = updates[key]
         self.config = SessionConfig(**data)
 
-        new_key = (self.config.target_lang, self.config.domain, self.config.voice)
+        new_key = (self.config.target_lang, self.config.domain, self.config.voice, self.config.glossary.strip())
         if new_key != old_key:
-            # Trigger clean reconnect so new target_lang / voice / domain takes effect
+            # Trigger clean reconnect so new target_lang / voice / domain / glossary takes effect
             self._reconnect_event.set()
         return self.config
 
     def reset_context(self) -> None:
+        self._agc_rms = 0.06
+        self._prev_gain = 1.0
         self._zero_samples = 0
         self._drm_alert_sent = False
         self._speech_onset_ts = None
@@ -172,21 +176,40 @@ class GeminiLiveTranslateSession:
             self._zero_samples = 0
             self._drm_alert_sent = False
 
-        # Normalize very quiet video audio gently so Gemini Live hears clearly even at low volume
+        # Fast-Ducking-Recovery AGC: compensates rapidly (~180ms) when Android AudioFocus
+        # ducks YouTube down 70-85% while keeping silence quiet and ramping gain click-free.
         f32 = arr.astype(np.float32) / 32768.0
         rms = float(np.sqrt(np.mean(f32 * f32) + 1e-12))
-        if rms > 0.008 and self._speech_onset_ts is None:
-            self._speech_onset_ts = time.perf_counter()
 
-        if rms > 0.0005:
+        if rms > 0.0004:
             peak = float(np.max(np.abs(f32)))
-            if peak > self._agc_peak:
-                self._agc_peak = 0.65 * self._agc_peak + 0.35 * peak
+            if rms > self._agc_rms:
+                # Fast attack prevents clipping when video suddenly un-ducks
+                self._agc_rms = 0.60 * self._agc_rms + 0.40 * rms
+            elif rms < self._agc_rms * 0.65:
+                # Sudden drop (>35%): Android AudioFocus ducking detected -> rapid recovery (<250ms)!
+                self._agc_rms = 0.30 * self._agc_rms + 0.70 * max(rms, 0.004)
             else:
-                self._agc_peak = 0.95 * self._agc_peak + 0.05 * max(peak, 0.008)
-            gain = min(10.0, max(1.0, 0.28 / max(self._agc_peak, 0.008)))
-            if gain > 1.25:
-                pcm_bytes = np.clip(f32 * gain * 32767.0, -32768, 32767).astype(np.int16).tobytes()
+                self._agc_rms = 0.78 * self._agc_rms + 0.22 * max(rms, 0.004)
+
+            raw_gain = 0.095 / max(self._agc_rms, 0.004)
+            peak_cap = 0.88 / max(peak, 0.005)
+            target_gain = min(18.0, peak_cap, max(1.0, raw_gain))
+
+            if (rms * target_gain) > 0.015 and self._speech_onset_ts is None:
+                self._speech_onset_ts = time.perf_counter()
+
+            if target_gain > 1.08 or self._prev_gain > 1.08:
+                ramp = np.linspace(self._prev_gain, target_gain, len(f32), dtype=np.float32)
+                boosted = f32 * ramp
+                max_val = float(np.max(np.abs(boosted)))
+                if max_val > 0.92:
+                    # Gentle soft-limiter avoids harsh digital clipping on sudden transients
+                    boosted = np.tanh(boosted * 1.15) / 1.15
+                pcm_bytes = np.clip(boosted * 32767.0, -32768, 32767).astype(np.int16).tobytes()
+            self._prev_gain = target_gain
+        else:
+            self._prev_gain = 1.0 + (self._prev_gain - 1.0) * 0.7
 
         # Drop oldest audio chunk if network backs up
         while self._audio_in_queue.full():
@@ -201,10 +224,17 @@ class GeminiLiveTranslateSession:
         tgt_name = LANGUAGE_OPTIONS.get(self.config.target_lang, self.config.target_lang)
         domain_desc = DOMAIN_PRESETS.get(self.config.domain, DOMAIN_PRESETS["general"])
 
+        clean_glossary = (self.config.glossary or "").strip()[:600]
+        glossary_part = (
+            f" Từ điển thuật ngữ & tên riêng bắt buộc tuân thủ: {clean_glossary}."
+            if clean_glossary
+            else ""
+        )
+
         sys_inst = (
             f"Bạn là phiên dịch viên lồng tiếng cabin trực tiếp sang {tgt_name}. "
             f"Chuyên ngành: {domain_desc} "
-            "Dịch tự nhiên, truyền cảm, bám sát cảm xúc, nhịp nói và ngữ điệu của diễn giả gốc."
+            f"Dịch tự nhiên, truyền cảm, bám sát cảm xúc, nhịp nói và ngữ điệu của diễn giả gốc.{glossary_part}"
         )
 
         # Default: omit speech_config -> Instant Voice Replication (mirrors speaker's own voice & emotion!)
@@ -301,8 +331,8 @@ class GeminiLiveTranslateSession:
         in_buf: list[str] = []
         out_buf: list[str] = []
         pcm_batch = bytearray()
-        # Batch ~160ms of 24kHz PCM16 (24000 * 2 * 0.16 = 7680 bytes) for smooth low-overhead streaming
-        BATCH_BYTES = 7680
+        # Batch ~100ms of 24kHz PCM16 (24000 * 2 * 0.10 = 4800 bytes) for snappier jitter-buffered playback
+        BATCH_BYTES = 4800
         flush_timer_task: Optional[asyncio.Task] = None
 
         async def flush_pcm_batch() -> None:

@@ -18,6 +18,7 @@ def build_cabin_system_instruction(
     domain: DomainKey,
     pacing_mode: PacingMode,
     allow_long_passage: bool = False,
+    glossary: str = "",
 ) -> str:
     src_name = SOURCE_LANGUAGE_OPTIONS.get(source_lang, source_lang)
     tgt_name = LANGUAGE_OPTIONS.get(target_lang, target_lang)
@@ -36,9 +37,16 @@ def build_cabin_system_instruction(
         else "CHỈ trả về bản dịch ngắn gọn để đọc TTS ngay, không giải thích, không ngoặc kép, không dịch lại câu ngữ cảnh."
     )
 
+    clean_glossary = (glossary or "").strip()[:600]
+    glossary_rule = (
+        f" Từ điển thuật ngữ & tên riêng bắt buộc tuân thủ: {clean_glossary}."
+        if clean_glossary
+        else ""
+    )
+
     return (
         f"Bạn là phiên dịch viên Cabin chuyên nghiệp dịch từ {src_name} sang {tgt_name}. "
-        f"Chuyên ngành: {domain_desc} Phong cách: {style_rule} {length_rule} "
+        f"Chuyên ngành: {domain_desc} Phong cách: {style_rule} {length_rule}{glossary_rule} "
         f"Đầu ra BẮT BUỘC viết bằng {tgt_name} tự nhiên để đọc thành tiếng."
     )
 
@@ -56,6 +64,7 @@ class BaseTranslator(ABC):
         source_lang: str = "en",
         target_lang: str = "vi",
         max_output_tokens: int = 180,
+        glossary: str = "",
     ) -> Tuple[str, float]:
         """Returns (translated_text, latency_ms)."""
 
@@ -97,11 +106,17 @@ class GeminiCabinTranslator(BaseTranslator):
         source_lang: str,
         target_lang: str,
         max_output_tokens: int,
+        glossary: str,
     ) -> Tuple[str, float]:
         t0 = time.perf_counter()
         allow_long = max_output_tokens > 220
         system_instruction = build_cabin_system_instruction(
-            source_lang, target_lang, domain, pacing_mode, allow_long_passage=allow_long
+            source_lang,
+            target_lang,
+            domain,
+            pacing_mode,
+            allow_long_passage=allow_long,
+            glossary=glossary,
         )
 
         if context_pairs:
@@ -134,6 +149,7 @@ class GeminiCabinTranslator(BaseTranslator):
         source_lang: str = "en",
         target_lang: str = "vi",
         max_output_tokens: int = 180,
+        glossary: str = "",
     ) -> Tuple[str, float]:
         # Pass-through verbatim when source language == target language (0 ms!)
         if source_lang != "auto" and source_lang == target_lang:
@@ -144,7 +160,7 @@ class GeminiCabinTranslator(BaseTranslator):
         if now < self._cooldown_until:
             self.last_used_backend = "fallback-cooldown"
             return await self._fallback.translate(
-                source_text, context_pairs, domain, pacing_mode, source_lang, target_lang, max_output_tokens
+                source_text, context_pairs, domain, pacing_mode, source_lang, target_lang, max_output_tokens, glossary
             )
 
         try:
@@ -159,6 +175,7 @@ class GeminiCabinTranslator(BaseTranslator):
                     source_lang,
                     target_lang,
                     max_output_tokens,
+                    glossary,
                 ),
                 timeout=timeout_sec,
             )
@@ -175,7 +192,7 @@ class GeminiCabinTranslator(BaseTranslator):
                 logger.warning("Gemini translate timeout/error (%s) — using fast fallback.", exc)
             self.last_used_backend = "fallback"
             return await self._fallback.translate(
-                source_text, context_pairs, domain, pacing_mode, source_lang, target_lang, max_output_tokens
+                source_text, context_pairs, domain, pacing_mode, source_lang, target_lang, max_output_tokens, glossary
             )
 
 
@@ -198,6 +215,7 @@ class FreeFallbackTranslator(BaseTranslator):
         source_lang: str = "en",
         target_lang: str = "vi",
         max_output_tokens: int = 180,
+        glossary: str = "",
     ) -> Tuple[str, float]:
         if source_lang != "auto" and source_lang == target_lang:
             return source_text.strip(), 0.0

@@ -44,8 +44,15 @@ class FloatingOverlayController(
     private var collectorJob: Job? = null
     private var isCollapsed = false
 
+    @Volatile
+    private var showTelemetry = false
+
     val isShowing: Boolean
         get() = rootView != null
+
+    fun refreshPrefs() {
+        showTelemetry = CabinPrefs.load(context).showTelemetry
+    }
 
     private fun buildThemedContext(): Context {
         val prefs = CabinPrefs.load(context)
@@ -162,6 +169,7 @@ class FloatingOverlayController(
 
         windowManager.addView(view, params)
         rootView = view
+        showTelemetry = CabinPrefs.load(context).showTelemetry
 
         val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         scope = uiScope
@@ -172,32 +180,42 @@ class FloatingOverlayController(
                     st.isConnected -> "🟢"
                     else -> "🟡"
                 }
-                tvStatus.text = if (st.isPaused) {
+                val nextStatus = if (st.isPaused) {
                     "$dot Tạm dừng (chạm ▶)"
                 } else {
                     "$dot Cabin Translate"
                 }
-                btnPause.text = if (st.isPaused) "▶" else "⏸"
-                btnMute.text = if (st.isMuted) "🔇" else "🔊"
+                if (tvStatus.text != nextStatus) tvStatus.text = nextStatus
 
-                btnSwitchMode.text = if (st.activeMode == "live_e2e") {
+                val nextPause = if (st.isPaused) "▶" else "⏸"
+                if (btnPause.text != nextPause) btnPause.text = nextPause
+
+                val nextMute = if (st.isMuted) "🔇" else "🔊"
+                if (btnMute.text != nextMute) btnMute.text = nextMute
+
+                val nextMode = if (st.activeMode == "live_e2e") {
                     "🎭 E2E Cảm xúc ⇄"
                 } else {
                     "⚡ 3 tầng Free ⇄"
                 }
-                btnSwapLang.text = "${st.activeSourceLang.uppercase(Locale.US)} ⇄ ${st.activeTargetLang.uppercase(Locale.US)}"
+                if (btnSwitchMode.text != nextMode) btnSwitchMode.text = nextMode
 
-                tvTarget.text = when {
+                val nextLang = "${st.activeSourceLang.uppercase(Locale.US)} ⇄ ${st.activeTargetLang.uppercase(Locale.US)}"
+                if (btnSwapLang.text != nextLang) btnSwapLang.text = nextLang
+
+                val nextTarget = when {
                     st.isPaused -> "Đang tạm dừng — chạm ▶ để dịch tiếp."
                     st.warningText.isNotBlank() -> st.warningText
                     st.lastTargetText.isNotBlank() -> st.lastTargetText
                     else -> "Đang lắng nghe âm thanh video..."
                 }
+                if (tvTarget.text != nextTarget) tvTarget.text = nextTarget
 
-                val showTech = CabinPrefs.load(context).showTelemetry
-                tvMeta.visibility = if (showTech) View.VISIBLE else View.GONE
+                val showTech = showTelemetry
+                val nextMetaVis = if (showTech) View.VISIBLE else View.GONE
+                if (tvMeta.visibility != nextMetaVis) tvMeta.visibility = nextMetaVis
                 if (showTech) {
-                    tvMeta.text = String.format(
+                    val nextMeta = String.format(
                         Locale.US,
                         "Trễ: %.0fms | %.2fx | Q: %.1fs (%s) | #%d",
                         st.lastTotalMs,
@@ -206,6 +224,7 @@ class FloatingOverlayController(
                         st.pacingMode,
                         st.segmentCount,
                     )
+                    if (tvMeta.text != nextMeta) tvMeta.text = nextMeta
                 }
             }
         }

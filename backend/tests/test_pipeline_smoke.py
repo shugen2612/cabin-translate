@@ -186,7 +186,7 @@ async def test_orchestrator_prevents_head_of_line_backlog():
 
     class _FastMT:
         name = "mock-mt"
-        async def translate(self, source_text, context_pairs, domain="general", pacing_mode="normal", source_lang="en", target_lang="vi", max_output_tokens=180):
+        async def translate(self, source_text, context_pairs, domain="general", pacing_mode="normal", source_lang="en", target_lang="vi", max_output_tokens=180, glossary=""):
             await asyncio.sleep(0.1)
             return f"Bản dịch cho: {source_text}", 100.0
 
@@ -230,7 +230,7 @@ async def test_anti_repeat_suppresses_hallucination_loop():
 
     class _MockMT:
         name = "mock-mt"
-        async def translate(self, source_text, context_pairs, domain="general", pacing_mode="normal", source_lang="en", target_lang="vi", max_output_tokens=180):
+        async def translate(self, source_text, context_pairs, domain="general", pacing_mode="normal", source_lang="en", target_lang="vi", max_output_tokens=180, glossary=""):
             return "Hẹn gặp lại trong video tiếp theo.", 20.0
 
     class _MockTTS:
