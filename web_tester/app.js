@@ -25,6 +25,10 @@ const el = {
   rngOrigVol: document.getElementById("rng-orig-vol"),
   lblOrigVol: document.getElementById("lbl-orig-vol"),
   chkPacing: document.getElementById("chk-pacing"),
+  chkDirectEdge: document.getElementById("chk-direct-edge"),
+  selPartnerLang: document.getElementById("sel-partner-lang"),
+  btnReverseMic: document.getElementById("btn-reverse-mic"),
+  badgeReverse: document.getElementById("badge-reverse"),
   vuBar: document.getElementById("vu-bar"),
   mAsr: document.getElementById("m-asr"),
   mMt: document.getElementById("m-mt"),
@@ -39,6 +43,25 @@ const el = {
 };
 
 let ws = null;
+let directEdgeActive = false;
+let directInBuf = [];
+let directOutBuf = [];
+let directFlushTimer = null;
+let directSpeechOnsetTs = 0;
+let directFirstAudioMs = 0;
+let directSegId = 0;
+
+let revWs = null;
+let revDirectEdge = false;
+let revStream = null;
+let revCtx = null;
+let revSource = null;
+let revScript = null;
+let revMute = null;
+let revInBuf = [];
+let revOutBuf = [];
+let revFlushTimer = null;
+
 let mediaStream = null;
 let audioCtx = null;
 let sourceNode = null;
@@ -340,27 +363,199 @@ function escapeHtml(str) {
     .replaceAll(">", "&gt;");
 }
 
+function resolveVoiceAndSpeaker() {
+  const v = el.selVoice.value;
+  if (v === "multi:speakers") {
+    return { voice: "live:clone", speakerMode: "multi_speaker" };
+  }
+  return {
+    voice: v,
+    speakerMode: v.startsWith("gemini:") ? "single_voice" : "auto",
+  };
+}
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return binary ? btoa(binary) : "";
+}
+
 function sendConfig() {
-  if (ws && ws.readyState === WebSocket.OPEN) {
+  if (ws && ws.readyState === WebSocket.OPEN && !directEdgeActive) {
+    const { voice, speakerMode } = resolveVoiceAndSpeaker();
     ws.send(JSON.stringify({
       type: "config",
       mode: el.selMode.value,
       source_lang: "auto",
       target_lang: el.selTgtLang.value,
-      voice: el.selVoice.value,
+      voice,
+      speaker_mode: speakerMode,
       adaptive_pacing_enabled: el.chkPacing.checked,
       glossary: (el.txtGlossary?.value || "").trim(),
     }));
   }
 }
 
+function flushDirectTranscript() {
+  if (directFlushTimer) {
+    clearTimeout(directFlushTimer);
+    directFlushTimer = null;
+  }
+  const src = directInBuf.join("").trim();
+  const tgt = directOutBuf.join("").trim();
+  if (!src && !tgt) return;
+  directInBuf = [];
+  directOutBuf = [];
+  directSegId += 1;
+  const lat = directFirstAudioMs || 1200;
+  appendSegmentLog({
+    segment_id: directSegId,
+    source_lang: "auto",
+    target_lang: el.selTgtLang.value,
+    source_en: src || "(Audio trực tiếp)",
+    target_vi: tgt || "(Đang phát giọng Direct Edge)",
+    translator_backend: "⚡ google-edge-direct",
+    tts_voice_used: el.selVoice.value,
+    pacing_mode_used: "direct_edge",
+    metrics: { asr_ms: 0, translate_ms: lat, tts_ms: 0, total_ms: lat },
+  });
+  directSpeechOnsetTs = 0;
+  directFirstAudioMs = 0;
+}
+
+async function openDirectEdgeSocket(targetLang, voice, speakerMode, glossary, onAudio, onTranscript, onClosed) {
+  const res = await fetch("/api/ephemeral-token", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      target_lang: targetLang,
+      voice,
+      speaker_mode: speakerMode,
+      glossary,
+    }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const tok = await res.json();
+
+  return await new Promise((resolve, reject) => {
+    const socket = new WebSocket(tok.ws_url);
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        try { socket.close(); } catch {}
+        reject(new Error("Direct Edge timeout"));
+      }
+    }, 8000);
+
+    socket.onopen = () => {
+      socket.send(JSON.stringify(tok.setup_message));
+    };
+
+    socket.onmessage = async (event) => {
+      const txt = event.data instanceof Blob ? await event.data.text() : event.data;
+      let data;
+      try { data = JSON.parse(txt); } catch { return; }
+
+      if (data.setupComplete && !settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve(socket);
+        return;
+      }
+
+      const sc = data.serverContent;
+      if (!sc) return;
+      if (sc.modelTurn && Array.isArray(sc.modelTurn.parts)) {
+        for (const part of sc.modelTurn.parts) {
+          if (part.inlineData && part.inlineData.data) {
+            onAudio(part.inlineData.data);
+          }
+        }
+      }
+      if (sc.inputTranscription && sc.inputTranscription.text) {
+        onTranscript("in", sc.inputTranscription.text, false);
+      }
+      if (sc.outputTranscription && sc.outputTranscription.text) {
+        onTranscript("out", sc.outputTranscription.text, false);
+      }
+      if (sc.turnComplete) {
+        onTranscript("done", "", true);
+      }
+    };
+
+    socket.onerror = () => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error("Direct Edge WS error"));
+      }
+    };
+    socket.onclose = () => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error("Direct Edge closed before setup"));
+      } else {
+        onClosed();
+      }
+    };
+  });
+}
+
+function startAudioPipeline(mode) {
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  audioCtx.resume().catch(() => {});
+  sourceNode = audioCtx.createMediaStreamSource(mediaStream);
+  scriptNode = audioCtx.createScriptProcessor(4096, 1, 1);
+  scriptNode.onaudioprocess = (event) => {
+    const input = event.inputBuffer.getChannelData(0);
+    let sum = 0;
+    for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
+    const rms = Math.sqrt(sum / input.length);
+    el.vuBar.style.width = `${Math.min(100, Math.round(rms * 450))}%`;
+    if (rms > 0.01 && !directSpeechOnsetTs) directSpeechOnsetTs = performance.now();
+
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      const pcm16 = downsampleToPcm16(input, audioCtx.sampleRate);
+      if (directEdgeActive) {
+        ws.send(JSON.stringify({
+          realtimeInput: {
+            audio: {
+              mimeType: "audio/pcm;rate=16000",
+              data: arrayBufferToBase64(pcm16),
+            },
+          },
+        }));
+      } else {
+        ws.send(pcm16);
+      }
+    }
+  };
+  muteGainNode = audioCtx.createGain();
+  muteGainNode.gain.value = 0;
+  sourceNode.connect(scriptNode);
+  scriptNode.connect(muteGainNode);
+  muteGainNode.connect(audioCtx.destination);
+
+  if (mode === "tab") {
+    duckGainNode = audioCtx.createGain();
+    duckGainNode.gain.value = Number(el.rngOrigVol.value) / 100.0;
+    sourceNode.connect(duckGainNode);
+    duckGainNode.connect(audioCtx.destination);
+  }
+}
+
 async function startCapture(mode) {
   showBanner("");
   activeCaptureMode = mode;
+  directEdgeActive = false;
   try {
     if (mode === "tab") {
-      // suppressLocalAudioPlayback mutes the original YouTube tab speakers while
-      // delivering 100% full-volume audio to our AI + Auto-Ducking mixer!
       mediaStream = await navigator.mediaDevices.getDisplayMedia({
         video: true,
         audio: {
@@ -370,7 +565,6 @@ async function startCapture(mode) {
           suppressLocalAudioPlayback: true,
         },
       });
-      // Stop video track immediately; we only need tab audio
       mediaStream.getVideoTracks().forEach((t) => t.stop());
       if (mediaStream.getAudioTracks().length === 0) {
         stopCapture();
@@ -385,6 +579,56 @@ async function startCapture(mode) {
     return;
   }
 
+  mediaStream.getAudioTracks()[0].onended = () => stopCapture();
+
+  // Tier 3: Try Direct-to-Edge via Ephemeral Token when in E2E mode & toggle enabled
+  const wantDirect = el.selMode.value === "live_e2e" && el.chkDirectEdge?.checked;
+  if (wantDirect) {
+    try {
+      el.badgeConn.textContent = "Đang cấp vé Edge...";
+      const { voice, speakerMode } = resolveVoiceAndSpeaker();
+      ws = await openDirectEdgeSocket(
+        el.selTgtLang.value,
+        voice,
+        speakerMode,
+        (el.txtGlossary?.value || "").trim(),
+        (pcmB64) => {
+          if (!directFirstAudioMs && directSpeechOnsetTs) {
+            directFirstAudioMs = Math.min(8000, Math.round(performance.now() - directSpeechOnsetTs));
+          }
+          enqueueLivePcmChunk(pcmB64, 24000, directFirstAudioMs || 0);
+        },
+        (kind, text, done) => {
+          if (kind === "in") directInBuf.push(text);
+          else if (kind === "out") {
+            directOutBuf.push(text);
+            const cur = directOutBuf.join("").trim();
+            if (/[.!?。！？]$/.test(cur) && cur.length >= 12) flushDirectTranscript();
+            else {
+              if (directFlushTimer) clearTimeout(directFlushTimer);
+              directFlushTimer = setTimeout(flushDirectTranscript, 900);
+            }
+          } else if (done) {
+            flushDirectTranscript();
+          }
+        },
+        () => stopCapture(),
+      );
+      directEdgeActive = true;
+      el.badgeConn.textContent = mode === "tab" ? "⚡ Tab → Google Edge" : "⚡ Mic → Google Edge";
+      el.badgeConn.className = "badge badge-on";
+      el.badgeMt.textContent = "MT: ⚡ Ephemeral Direct Edge";
+      el.btnTab.disabled = true;
+      el.btnMic.disabled = true;
+      el.btnStop.disabled = false;
+      startAudioPipeline(mode);
+      return;
+    } catch (err) {
+      console.warn("Direct Edge failed, falling back to Cloud Relay:", err.message);
+      showBanner("ℹ️ Chuyển mượt sang kết nối Cloud Relay (/ws/cabin)...");
+    }
+  }
+
   const wsProto = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${wsProto}://${location.host}/ws/cabin`);
 
@@ -395,38 +639,7 @@ async function startCapture(mode) {
     el.btnMic.disabled = true;
     el.btnStop.disabled = false;
     sendConfig();
-
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    audioCtx.resume().catch(() => {});
-    sourceNode = audioCtx.createMediaStreamSource(mediaStream);
-    scriptNode = audioCtx.createScriptProcessor(4096, 1, 1);
-    scriptNode.onaudioprocess = (event) => {
-      const input = event.inputBuffer.getChannelData(0);
-      // VU meter
-      let sum = 0;
-      for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
-      const rms = Math.sqrt(sum / input.length);
-      el.vuBar.style.width = `${Math.min(100, Math.round(rms * 450))}%`;
-
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        const pcm16 = downsampleToPcm16(input, audioCtx.sampleRate);
-        ws.send(pcm16);
-      }
-    };
-    // Branch A: 100% full-volume clean signal -> AI ScriptProcessor (muted at destination)
-    muteGainNode = audioCtx.createGain();
-    muteGainNode.gain.value = 0;
-    sourceNode.connect(scriptNode);
-    scriptNode.connect(muteGainNode);
-    muteGainNode.connect(audioCtx.destination);
-
-    // Branch B (Tab mode only): Auto Audio Ducking -> Speakers (default 12% when TTS speaks)
-    if (mode === "tab") {
-      duckGainNode = audioCtx.createGain();
-      duckGainNode.gain.value = Number(el.rngOrigVol.value) / 100.0;
-      sourceNode.connect(duckGainNode);
-      duckGainNode.connect(audioCtx.destination);
-    }
+    startAudioPipeline(mode);
   };
 
   ws.onmessage = (event) => {
@@ -451,13 +664,14 @@ async function startCapture(mode) {
   ws.onclose = () => {
     stopCapture();
   };
-
-  mediaStream.getAudioTracks()[0].onended = () => {
-    stopCapture();
-  };
 }
 
 function stopCapture() {
+  if (directFlushTimer) { clearTimeout(directFlushTimer); directFlushTimer = null; }
+  directInBuf = [];
+  directOutBuf = [];
+  directSpeechOnsetTs = 0;
+  directFirstAudioMs = 0;
   if (scriptNode) {
     scriptNode.disconnect();
     scriptNode = null;
@@ -490,11 +704,14 @@ function stopCapture() {
   }
   if (ws) {
     if (ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "flush" }));
+      if (!directEdgeActive) {
+        ws.send(JSON.stringify({ type: "flush" }));
+      }
       ws.close();
     }
     ws = null;
   }
+  directEdgeActive = false;
   el.vuBar.style.width = "0%";
   el.badgeConn.textContent = "Đã dừng";
   el.badgeConn.className = "badge badge-off";
@@ -535,6 +752,151 @@ el.chkPacing.addEventListener("change", () => {
   sendConfig();
   updatePacingHUD();
 });
+// === Tier 2: Bi-Directional Reverse Mic (You speak -> Partner's Language) ===
+function flushReverseTranscript() {
+  if (revFlushTimer) { clearTimeout(revFlushTimer); revFlushTimer = null; }
+  const src = revInBuf.join("").trim();
+  const tgt = revOutBuf.join("").trim();
+  if (!src && !tgt) return;
+  revInBuf = [];
+  revOutBuf = [];
+  directSegId += 1;
+  appendSegmentLog({
+    segment_id: directSegId,
+    source_lang: "auto",
+    target_lang: el.selPartnerLang.value,
+    source_en: `🗣️ [Bạn]: ${src || "(Micro)"}`,
+    target_vi: `🔊 [→ Đối phương]: ${tgt || "(Đang phát giọng dịch ngược)"}`,
+    translator_backend: revDirectEdge ? "⚡ 2-way-edge" : "2-way-relay",
+    tts_voice_used: "live:clone",
+    pacing_mode_used: "2way",
+    metrics: { asr_ms: 0, translate_ms: 1200, tts_ms: 0, total_ms: 1200 },
+  });
+}
+
+function stopReverseMic() {
+  if (revFlushTimer) { clearTimeout(revFlushTimer); revFlushTimer = null; }
+  revInBuf = [];
+  revOutBuf = [];
+  if (revScript) { try { revScript.disconnect(); } catch {} revScript = null; }
+  if (revSource) { try { revSource.disconnect(); } catch {} revSource = null; }
+  if (revMute) { try { revMute.disconnect(); } catch {} revMute = null; }
+  if (revCtx) { revCtx.close().catch(() => {}); revCtx = null; }
+  if (revStream) { revStream.getTracks().forEach((t) => t.stop()); revStream = null; }
+  if (revWs) {
+    try { revWs.close(); } catch {}
+    revWs = null;
+  }
+  revDirectEdge = false;
+  if (el.btnReverseMic) {
+    el.btnReverseMic.classList.remove("active");
+    el.btnReverseMic.textContent = "🗣️ Nói dịch ngược → Đối phương";
+  }
+  if (el.badgeReverse) {
+    el.badgeReverse.textContent = "Chiều ngược: Tắt";
+    el.badgeReverse.className = "badge badge-off";
+  }
+}
+
+async function toggleReverseMic() {
+  if (revWs || revStream) {
+    stopReverseMic();
+    return;
+  }
+  showBanner("");
+  const partnerLang = el.selPartnerLang.value || "en";
+  try {
+    revStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+  } catch (err) {
+    showBanner(`Không mở được Micro 2 chiều: ${err.message}`);
+    return;
+  }
+
+  const startRevAudio = () => {
+    revCtx = new (window.AudioContext || window.webkitAudioContext)();
+    revCtx.resume().catch(() => {});
+    revSource = revCtx.createMediaStreamSource(revStream);
+    revScript = revCtx.createScriptProcessor(4096, 1, 1);
+    revScript.onaudioprocess = (ev) => {
+      if (!revWs || revWs.readyState !== WebSocket.OPEN) return;
+      const pcm = downsampleToPcm16(ev.inputBuffer.getChannelData(0), revCtx.sampleRate);
+      if (revDirectEdge) {
+        revWs.send(JSON.stringify({
+          realtimeInput: { audio: { mimeType: "audio/pcm;rate=16000", data: arrayBufferToBase64(pcm) } },
+        }));
+      } else {
+        revWs.send(pcm);
+      }
+    };
+    revMute = revCtx.createGain();
+    revMute.gain.value = 0;
+    revSource.connect(revScript);
+    revScript.connect(revMute);
+    revMute.connect(revCtx.destination);
+  };
+
+  try {
+    if (el.chkDirectEdge?.checked) {
+      revWs = await openDirectEdgeSocket(
+        partnerLang,
+        "live:clone",
+        "auto",
+        (el.txtGlossary?.value || "").trim(),
+        (pcmB64) => enqueueLivePcmChunk(pcmB64, 24000, 0),
+        (kind, txt, done) => {
+          if (kind === "in") revInBuf.push(txt);
+          else if (kind === "out") {
+            revOutBuf.push(txt);
+            if (revFlushTimer) clearTimeout(revFlushTimer);
+            revFlushTimer = setTimeout(flushReverseTranscript, 900);
+          } else if (done) flushReverseTranscript();
+        },
+        () => stopReverseMic(),
+      );
+      revDirectEdge = true;
+      startRevAudio();
+    } else {
+      throw new Error("Use relay");
+    }
+  } catch {
+    const wsProto = location.protocol === "https:" ? "wss" : "ws";
+    revWs = new WebSocket(`${wsProto}://${location.host}/ws/cabin`);
+    revDirectEdge = false;
+    revWs.onopen = () => {
+      revWs.send(JSON.stringify({
+        type: "config",
+        mode: "live_e2e",
+        source_lang: "auto",
+        target_lang: partnerLang,
+        voice: "live:clone",
+        glossary: (el.txtGlossary?.value || "").trim(),
+      }));
+      startRevAudio();
+    };
+    revWs.onmessage = (ev) => {
+      const data = JSON.parse(ev.data);
+      if (data.type === "live_audio") enqueueLivePcmChunk(data.pcm_b64, data.sample_rate || 24000, 0);
+      else if (data.type === "live_transcript") {
+        appendSegmentLog({
+          ...data,
+          source_en: `🗣️ [Bạn]: ${data.source_en}`,
+          target_vi: `🔊 [→ Đối phương]: ${data.target_vi}`,
+        });
+      }
+    };
+    revWs.onclose = () => stopReverseMic();
+  }
+
+  el.btnReverseMic.classList.add("active");
+  el.btnReverseMic.textContent = "⏹ Dừng nói dịch ngược";
+  el.badgeReverse.textContent = `🗣️ Đang dịch ngược → ${partnerLang.toUpperCase()}`;
+  el.badgeReverse.className = "badge badge-on";
+}
+
+el.btnReverseMic?.addEventListener("click", toggleReverseMic);
+
 el.btnReset.addEventListener("click", () => {
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify({ type: "reset" }));
@@ -706,7 +1068,18 @@ function populateTargetLanguages(langMap) {
   }
   el.selTgtLang.value = langMap[saved] ? saved : "vi";
   syncVoiceOptionsForTargetLang();
+
+  // Also populate all 78 languages in the 2-way Partner Language dropdown
+  if (el.selPartnerLang) {
+    const savedPartner = localStorage.getItem("cabin_partner_lang") || "en";
+    el.selPartnerLang.innerHTML = el.selTgtLang.innerHTML;
+    el.selPartnerLang.value = langMap[savedPartner] ? savedPartner : "en";
+  }
 }
+
+el.selPartnerLang?.addEventListener("change", () => {
+  localStorage.setItem("cabin_partner_lang", el.selPartnerLang.value);
+});
 
 el.selTgtLang.addEventListener("change", () => {
   localStorage.setItem("cabin_target_lang", el.selTgtLang.value);

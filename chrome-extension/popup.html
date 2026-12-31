@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Cabin Translate Extension</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div>
+        <h1>🎙️ Cabin Translate</h1>
+        <div id="status-line" class="status">● Sẵn sàng dịch tab hiện tại</div>
+      </div>
+      <span id="transport-pill" class="pill">Edge Ready</span>
+    </div>
+
+    <div class="card">
+      <div class="auto-badge">🌐 Tự nhận diện 70+ ngôn ngữ video</div>
+
+      <label class="field">
+        <span>Dịch sang (78 ngôn ngữ)</span>
+        <input id="lang-search" type="text" placeholder="🔍 Lọc nhanh ngôn ngữ..." />
+        <select id="sel-target-lang">
+          <option value="vi" selected>🇻🇳 Tiếng Việt (Vietnamese)</option>
+          <option value="en">🇬🇧 Tiếng Anh (English)</option>
+          <option value="zh-Hans">🇨🇳 Tiếng Trung Giản thể</option>
+          <option value="ja">🇯🇵 Tiếng Nhật (Japanese)</option>
+          <option value="ko">🇰🇷 Tiếng Hàn (Korean)</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Giọng thuyết minh</span>
+        <select id="sel-voice">
+          <option value="live:clone" selected>🎭 Nhân bản giọng &amp; cảm xúc gốc</option>
+          <option value="multi:speakers">👥 Phân tách nhiều diễn giả</option>
+          <option value="gemini:Aoede">🎙️ Nữ ấm áp — Ổn định 1 giọng (Aoede)</option>
+          <option value="gemini:Kore">🎙️ Nữ truyền cảm — Ổn định 1 giọng (Kore)</option>
+          <option value="gemini:Puck">🎙️ Nam trẻ trung — Ổn định 1 giọng (Puck)</option>
+          <option value="gemini:Charon">🎙️ Nam trầm — Ổn định 1 giọng (Charon)</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Âm lượng tiếng gốc: <strong id="lbl-vol">12%</strong></span>
+        <input id="rng-vol" type="range" min="0" max="100" value="12" />
+      </label>
+
+      <label class="field">
+        <span>📚 Từ điển thuật ngữ (tùy chọn)</span>
+        <input id="txt-glossary" type="text" maxlength="600" placeholder="VD: latency = độ trễ, MrBeast = giữ nguyên" />
+      </label>
+
+      <label class="toggle-row">
+        <input id="chk-overlay" type="checkbox" checked />
+        <span>Hiện phụ đề song ngữ nổi ngay trên video</span>
+      </label>
+
+      <label class="toggle-row">
+        <input id="chk-direct-edge" type="checkbox" checked />
+        <span>⚡ Kết nối trực tiếp Google Edge (Ephemeral Token)</span>
+      </label>
+    </div>
+
+    <button id="btn-toggle" class="btn-hero">🎙️ Bắt đầu dịch tab này</button>
+
+    <div class="sub-preview">
+      <div class="sub-label">Phụ đề gần nhất</div>
+      <div id="preview-target" class="sub-text">Mở video YouTube / Coursera / TED rồi bấm Bắt đầu.</div>
+    </div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

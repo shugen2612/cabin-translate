@@ -61,12 +61,14 @@ class MainActivity : AppCompatActivity() {
     private var currentTargetLang: String = "vi"
     private var currentThemeMode: String = "dark"
     private var adaptivePacingEnabled: Boolean = true
+    private var directEdgeEnabled: Boolean = true
     private var showTelemetry: Boolean = false
     private var currentGlossary: String = ""
     private var cachedSummary: SummaryResult? = null
 
     private val voiceCodes = listOf(
         "live:clone",
+        "multi:speakers",
         "gemini:Aoede",
         "gemini:Kore",
         "gemini:Puck",
@@ -74,6 +76,7 @@ class MainActivity : AppCompatActivity() {
     )
     private val voiceLabels = listOf(
         "🎭 Nhân bản giọng & cảm xúc gốc",
+        "👥 Phân tách nhiều diễn giả (Multi-Speaker)",
         "🎙️ Nữ ấm áp (Ổn định 1 giọng)",
         "🎙️ Nữ truyền cảm (Ổn định 1 giọng)",
         "🎙️ Nam trẻ trung (Ổn định 1 giọng)",
@@ -205,32 +208,48 @@ class MainActivity : AppCompatActivity() {
         currentTargetLang = CabinLanguages.normalizeCode(cfg.targetLang)
         currentThemeMode = cfg.themeMode
         adaptivePacingEnabled = cfg.adaptivePacingEnabled
+        directEdgeEnabled = cfg.directEdgeEnabled
         showTelemetry = cfg.showTelemetry
         currentGlossary = cfg.glossary
 
         binding.btnToggleTheme.text = if (currentThemeMode == "light") "🌙" else "☀️"
         binding.tvSelectedTargetLang.text = CabinLanguages.findByCode(currentTargetLang).label
-        binding.spVoice.setSelection(voiceCodes.indexOf(cfg.voice).coerceAtLeast(0))
+        val uiVoiceCode = if (cfg.speakerMode == "multi_speaker") "multi:speakers" else cfg.voice
+        binding.spVoice.setSelection(voiceCodes.indexOf(uiVoiceCode).coerceAtLeast(0))
         binding.swShowOverlay.isChecked = cfg.showOverlay
         binding.tvMetrics.visibility = if (showTelemetry) View.VISIBLE else View.GONE
         suppressSwitchCallbacks = false
         suppressSpinnerCallbacks = false
     }
 
-    private fun readConfigFromUi(): CabinConfig = CabinConfig(
-        serverHost = DEFAULT_CLOUD_SERVER,
-        mode = currentMode,
-        sourceLang = "auto",
-        targetLang = currentTargetLang,
-        domain = "general",
-        voice = voiceCodes[binding.spVoice.selectedItemPosition],
-        baseSpeed = 1.15f,
-        adaptivePacingEnabled = adaptivePacingEnabled,
-        showOverlay = binding.swShowOverlay.isChecked,
-        showTelemetry = showTelemetry,
-        themeMode = currentThemeMode,
-        glossary = currentGlossary,
-    )
+    private fun readConfigFromUi(): CabinConfig {
+        val selectedVoice = voiceCodes[binding.spVoice.selectedItemPosition]
+        val isMulti = selectedVoice == "multi:speakers"
+        val resolvedVoice = if (isMulti) "live:clone" else selectedVoice
+        val resolvedSpeakerMode = when {
+            isMulti -> "multi_speaker"
+            resolvedVoice.startsWith("gemini:") -> "single_voice"
+            else -> "auto"
+        }
+        val prevPartner = CabinPrefs.load(this).partnerLang
+        return CabinConfig(
+            serverHost = DEFAULT_CLOUD_SERVER,
+            mode = currentMode,
+            sourceLang = "auto",
+            targetLang = currentTargetLang,
+            domain = "general",
+            voice = resolvedVoice,
+            baseSpeed = 1.15f,
+            adaptivePacingEnabled = adaptivePacingEnabled,
+            showOverlay = binding.swShowOverlay.isChecked,
+            showTelemetry = showTelemetry,
+            themeMode = currentThemeMode,
+            glossary = currentGlossary,
+            directEdgeEnabled = directEdgeEnabled,
+            speakerMode = resolvedSpeakerMode,
+            partnerLang = prevPartner,
+        )
+    }
 
     private fun saveCurrentConfig() {
         CabinPrefs.save(this, readConfigFromUi())
@@ -254,6 +273,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindActions() {
+        binding.btnOpenTwoWay.setOnClickListener {
+            saveCurrentConfig()
+            startActivity(Intent(this, MeetingTwoWayActivity::class.java))
+        }
+
         binding.btnToggleTheme.setOnClickListener {
             currentThemeMode = if (currentThemeMode == "light") "dark" else "light"
             saveCurrentConfig()
@@ -358,12 +382,14 @@ class MainActivity : AppCompatActivity() {
     private fun showSettingsDialog() {
         val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_server_settings, null)
         val etGlossary = dialogView.findViewById<EditText>(R.id.etDialogGlossary)
+        val swDirectEdge = dialogView.findViewById<MaterialSwitch>(R.id.swDialogDirectEdge)
         val swAdaptive = dialogView.findViewById<MaterialSwitch>(R.id.swDialogAdaptivePacing)
         val swFallbackMode = dialogView.findViewById<MaterialSwitch>(R.id.swDialogFallbackMode)
         val swTelemetry = dialogView.findViewById<MaterialSwitch>(R.id.swDialogTelemetry)
         val btnDialogBrowser = dialogView.findViewById<MaterialButton>(R.id.btnDialogOpenBrowser)
 
         etGlossary.setText(currentGlossary)
+        swDirectEdge.isChecked = directEdgeEnabled
         swAdaptive.isChecked = adaptivePacingEnabled
         swFallbackMode.isChecked = (currentMode == "cascaded")
         swTelemetry.isChecked = showTelemetry
@@ -374,6 +400,7 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Đóng", null)
             .setPositiveButton("Lưu") { _, _ ->
                 currentGlossary = etGlossary.text.toString().trim().take(600)
+                directEdgeEnabled = swDirectEdge.isChecked
                 adaptivePacingEnabled = swAdaptive.isChecked
                 currentMode = if (swFallbackMode.isChecked) "cascaded" else "live_e2e"
                 showTelemetry = swTelemetry.isChecked

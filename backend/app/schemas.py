@@ -8,6 +8,7 @@ from app.config import normalize_target_lang
 PacingMode = Literal["normal", "concise", "summary"]
 PipelineMode = Literal["cascaded", "live_e2e"]
 DomainKey = Literal["general", "it", "business", "academic"]
+SpeakerMode = Literal["auto", "multi_speaker", "single_voice"]
 SourceLangKey = str
 TargetLangKey = str
 
@@ -21,6 +22,7 @@ class SessionConfig(BaseModel):
     pacing_mode: PacingMode = "normal"
     adaptive_pacing_enabled: bool = True
     glossary: str = ""
+    speaker_mode: SpeakerMode = "auto"
 
     @field_validator("target_lang", mode="before")
     @classmethod
@@ -97,3 +99,25 @@ class SummarizeResponse(BaseModel):
     vocabulary: list[VocabItem]
     segment_count: int
     backend: str
+
+
+class EphemeralTokenRequest(BaseModel):
+    target_lang: TargetLangKey = "vi"
+    voice: str = "live:clone"
+    glossary: str = ""
+    speaker_mode: SpeakerMode = "auto"
+
+    @field_validator("target_lang", mode="before")
+    @classmethod
+    def _norm_target(cls, v: str) -> str:
+        return normalize_target_lang(v)
+
+
+class EphemeralTokenResponse(BaseModel):
+    token: str
+    ws_url: str
+    model: str
+    target_lang: str
+    voice_used: str
+    expires_in_sec: int
+    setup_message: dict

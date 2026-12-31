@@ -24,7 +24,7 @@
         android:layout_width="match_parent"
         android:layout_height="360dp"
         android:layout_marginTop="10dp"
-        android:divider="@color/border_subtle"
+        android:divider="@color/border_slate"
         android:dividerHeight="1dp" />
 
 </LinearLayout>

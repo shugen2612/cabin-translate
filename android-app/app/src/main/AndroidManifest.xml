@@ -49,6 +49,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Tier 2 Bi-Directional 2-Way Live Interpreter (Meetings / Interviews / Travel) -->
+        <activity
+            android:name=".ui.MeetingTwoWayActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Foreground Service for AudioPlaybackCapture + WebSocket + Adaptive Pacing + Floating Overlay -->
         <service
             android:name=".service.CabinCaptureService"

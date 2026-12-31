@@ -1,0 +1,63 @@
+#cabin-ext-subtitle-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 56px;
+  transform: translateX(-50%);
+  z-index: 2147483647;
+  max-width: min(760px, 88vw);
+  min-width: 320px;
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(59, 130, 246, 0.55);
+  border-radius: 14px;
+  padding: 10px 14px;
+  color: #f8fafc;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  user-select: none;
+}
+
+#cabin-ext-subtitle-bar .cabin-ext-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: move;
+  margin-bottom: 4px;
+}
+
+#cabin-ext-subtitle-bar .cabin-ext-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: #93c5fd;
+  letter-spacing: 0.2px;
+}
+
+#cabin-ext-subtitle-bar .cabin-ext-hide {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+#cabin-ext-subtitle-bar .cabin-ext-hide:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+#cabin-ext-subtitle-bar .cabin-ext-target {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.38;
+  color: #ffffff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+#cabin-ext-subtitle-bar .cabin-ext-source {
+  display: none;
+  margin-top: 4px;
+  font-size: 12px;
+  color: #cbd5e1;
+  line-height: 1.3;
+}

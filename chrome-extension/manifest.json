@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Cabin Translate — Dịch Cabin Trực Tiếp",
+  "version": "1.2.0",
+  "description": "Dịch trực tiếp video YouTube, Coursera, TED, Udemy sang 78 ngôn ngữ bằng giọng AI có cảm xúc + phụ đề song ngữ nổi ngay trên video.",
+  "permissions": [
+    "tabCapture",
+    "offscreen",
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://cabin-translate-backend.onrender.com/*",
+    "https://generativelanguage.googleapis.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Cabin Translate — Bật dịch cabin cho tab này",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

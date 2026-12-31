@@ -24,11 +24,13 @@ import com.cabintranslate.app.R
 import com.cabintranslate.app.audio.AdaptivePacingPlayer
 import com.cabintranslate.app.audio.PcmStreamPlayer
 import com.cabintranslate.app.audio.PlaybackAudioCapturer
+import com.cabintranslate.app.model.CabinConfig
 import com.cabintranslate.app.model.CabinHistoryStore
 import com.cabintranslate.app.model.CabinLanguages
 import com.cabintranslate.app.model.CabinPrefs
 import com.cabintranslate.app.model.CabinStateBus
 import com.cabintranslate.app.network.CabinWebSocketClient
+import com.cabintranslate.app.network.DirectGeminiLiveClient
 import com.cabintranslate.app.overlay.FloatingOverlayController
 import com.cabintranslate.app.ui.MainActivity
 
@@ -55,6 +57,9 @@ class CabinCaptureService : Service() {
     private var mediaProjection: MediaProjection? = null
     private var capturer: PlaybackAudioCapturer? = null
     private var wsClient: CabinWebSocketClient? = null
+    private var directClient: DirectGeminiLiveClient? = null
+    private var useDirectEdgeNow = false
+    private var captureInAppFlag = false
     private var pacingPlayer: AdaptivePacingPlayer? = null
     private var pcmStreamPlayer: PcmStreamPlayer? = null
     private var overlayController: FloatingOverlayController? = null
@@ -92,7 +97,20 @@ class CabinCaptureService : Service() {
                         activeTargetLang = cfg.targetLang,
                     )
                 }
-                wsClient?.sendConfig(cfg)
+                if (CabinStateBus.state.value.isRunning && mediaProjection != null) {
+                    val wantDirect = (cfg.mode == "live_e2e" && cfg.directEdgeEnabled)
+                    if (wantDirect) {
+                        // Direct Edge locks translationConfig/glossary at setup time -> reconnect fresh token
+                        pcmStreamPlayer?.clearQueue()
+                        connectStreamingTransport(cfg)
+                    } else if (useDirectEdgeNow) {
+                        // Switched from Direct Edge -> Cloud Relay
+                        pcmStreamPlayer?.clearQueue()
+                        connectStreamingTransport(cfg)
+                    } else {
+                        wsClient?.sendConfig(cfg)
+                    }
+                }
                 return START_STICKY
             }
             ACTION_REFRESH_THEME -> {
@@ -206,6 +224,7 @@ class CabinCaptureService : Service() {
             return
         }
         mediaProjection = projection
+        captureInAppFlag = captureInApp
         projection.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
                 Log.i(TAG, "MediaProjection stopped by OS")
@@ -214,37 +233,123 @@ class CabinCaptureService : Service() {
             }
         }, null)
 
-        // 4. Connect Full-Duplex WebSocket to Laptop Backend
+        // 4. Connect Tier 3 Direct-to-Edge (Ephemeral Token) or Cloud Relay WebSocket
+        connectStreamingTransport(config)
+    }
+
+    private fun ensureCapturerRunning() {
+        val projection = mediaProjection ?: return
+        if (capturer != null) return
+        val audioCap = PlaybackAudioCapturer(
+            mediaProjection = projection,
+            captureOwnAppMedia = captureInAppFlag,
+            onPcmChunk = { bytes, len, vu ->
+                if (!isPaused) {
+                    if (useDirectEdgeNow) {
+                        directClient?.sendAudioChunk(bytes, len)
+                    } else {
+                        wsClient?.sendAudioChunk(bytes, len)
+                    }
+                    val now = System.currentTimeMillis()
+                    if (vu != lastVuSent && (now - lastVuUpdateMs) >= 180L) {
+                        lastVuUpdateMs = now
+                        lastVuSent = vu
+                        CabinStateBus.update { it.copy(vuLevel = vu) }
+                    }
+                }
+            },
+            onError = { err ->
+                CabinStateBus.update { it.copy(warningText = err) }
+            },
+        )
+        capturer = audioCap
+        audioCap.start()
+    }
+
+    private fun connectStreamingTransport(config: CabinConfig) {
+        directClient?.disconnect()
+        directClient = null
+        wsClient?.disconnect()
+        wsClient = null
+
+        val player = pacingPlayer ?: return
+        val livePcm = pcmStreamPlayer ?: return
+
+        if (config.mode == "live_e2e" && config.directEdgeEnabled) {
+            useDirectEdgeNow = true
+            val dc = DirectGeminiLiveClient(
+                onConnected = {
+                    CabinStateBus.update {
+                        it.copy(
+                            isConnected = true,
+                            statusText = "⚡ Google Edge trực tiếp (→ ${CabinLanguages.shortBadge(config.targetLang)})",
+                            warningText = "",
+                        )
+                    }
+                    ensureCapturerRunning()
+                },
+                onLiveAudio = { pcmB64, _, latencyMs ->
+                    if (!isPaused) {
+                        livePcm.enqueuePcmBase64(pcmB64)
+                        if (latencyMs > 0) {
+                            CabinStateBus.update { it.copy(warningText = "", lastTotalMs = latencyMs) }
+                        }
+                    }
+                },
+                onLiveTranscript = { seg ->
+                    CabinHistoryStore.append(this, seg.sourceText, seg.targetText)
+                    CabinStateBus.update {
+                        it.copy(
+                            warningText = "",
+                            lastSourceText = seg.sourceText,
+                            lastTargetText = seg.targetText,
+                            lastAsrMs = 0.0,
+                            lastTranslateMs = seg.translateMs,
+                            lastTtsMs = 0.0,
+                            lastTotalMs = seg.totalMs,
+                            lastVoiceUsed = seg.ttsVoiceUsed,
+                            segmentCount = it.segmentCount + 1,
+                        )
+                    }
+                },
+                onFallbackToRelay = {
+                    if (CabinStateBus.state.value.isRunning) {
+                        Log.i(TAG, "Falling back smoothly from Direct Edge to Cloud Relay.")
+                        connectRelayTransport(config, player, livePcm)
+                    }
+                },
+                onDisconnected = { reason ->
+                    CabinStateBus.update { it.copy(isConnected = false, statusText = reason) }
+                },
+            )
+            directClient = dc
+            dc.connect(config)
+        } else {
+            connectRelayTransport(config, player, livePcm)
+        }
+    }
+
+    private fun connectRelayTransport(
+        config: CabinConfig,
+        player: AdaptivePacingPlayer,
+        livePcm: PcmStreamPlayer,
+    ) {
+        directClient?.disconnect()
+        directClient = null
+        wsClient?.disconnect()
+        wsClient = null
+        useDirectEdgeNow = false
+
         val ws = CabinWebSocketClient(
             onConnected = {
                 CabinStateBus.update {
                     it.copy(
                         isConnected = true,
-                        statusText = "🟢 Đang dịch cabin trực tiếp (→ ${config.targetLang.uppercase()})",
+                        statusText = "🟢 Đang dịch cabin trực tiếp (→ ${CabinLanguages.shortBadge(config.targetLang)})",
                         warningText = "",
                     )
                 }
-                // Start AudioPlaybackCapture once WebSocket is ready
-                val audioCap = PlaybackAudioCapturer(
-                    mediaProjection = projection,
-                    captureOwnAppMedia = captureInApp,
-                    onPcmChunk = { bytes, len, vu ->
-                        if (!isPaused) {
-                            wsClient?.sendAudioChunk(bytes, len)
-                            val now = System.currentTimeMillis()
-                            if (vu != lastVuSent && (now - lastVuUpdateMs) >= 180L) {
-                                lastVuUpdateMs = now
-                                lastVuSent = vu
-                                CabinStateBus.update { it.copy(vuLevel = vu) }
-                            }
-                        }
-                    },
-                    onError = { err ->
-                        CabinStateBus.update { it.copy(warningText = err) }
-                    },
-                )
-                capturer = audioCap
-                audioCap.start()
+                ensureCapturerRunning()
             },
             onSegment = { seg ->
                 CabinHistoryStore.append(this, seg.sourceText, seg.targetText)
@@ -348,7 +453,11 @@ class CabinCaptureService : Service() {
                         lastTargetText = "🌐 Đã đổi ngôn ngữ dịch sang ${CabinLanguages.findByCode(nextTgt).label}...",
                     )
                 }
-                wsClient?.sendConfig(updated)
+                if (useDirectEdgeNow) {
+                    connectStreamingTransport(updated)
+                } else {
+                    wsClient?.sendConfig(updated)
+                }
             },
             onHideRequested = {
                 setOverlayVisible(false, fromOverlayButton = true)
@@ -405,6 +514,10 @@ class CabinCaptureService : Service() {
         isOverlayShown = false
         capturer?.stop()
         capturer = null
+
+        directClient?.disconnect()
+        directClient = null
+        useDirectEdgeNow = false
 
         wsClient?.disconnect()
         wsClient = null

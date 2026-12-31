@@ -16,6 +16,7 @@ from google import genai
 from google.genai import types
 
 from app.config import DOMAIN_PRESETS, LANGUAGE_OPTIONS, normalize_target_lang, settings
+from app.pipeline.ephemeral import build_live_translation_instruction
 from app.schemas import SessionConfig, StatusEvent
 
 logger = logging.getLogger(__name__)
@@ -97,7 +98,13 @@ class GeminiLiveTranslateSession:
             self._runner_task = None
 
     def update_config(self, updates: dict) -> SessionConfig:
-        old_key = (self.config.target_lang, self.config.domain, self.config.voice, self.config.glossary.strip())
+        old_key = (
+            self.config.target_lang,
+            self.config.domain,
+            self.config.voice,
+            self.config.glossary.strip(),
+            self.config.speaker_mode,
+        )
         data = self.config.model_dump()
         for key in (
             "mode",
@@ -108,14 +115,21 @@ class GeminiLiveTranslateSession:
             "pacing_mode",
             "adaptive_pacing_enabled",
             "glossary",
+            "speaker_mode",
         ):
             if key in updates and updates[key] is not None:
                 data[key] = updates[key]
         self.config = SessionConfig(**data)
 
-        new_key = (self.config.target_lang, self.config.domain, self.config.voice, self.config.glossary.strip())
+        new_key = (
+            self.config.target_lang,
+            self.config.domain,
+            self.config.voice,
+            self.config.glossary.strip(),
+            self.config.speaker_mode,
+        )
         if new_key != old_key:
-            # Trigger clean reconnect so new target_lang / voice / domain / glossary takes effect
+            # Trigger clean reconnect so new target_lang / voice / domain / glossary / speaker_mode takes effect
             self._reconnect_event.set()
         return self.config
 
@@ -212,26 +226,21 @@ class GeminiLiveTranslateSession:
 
     def _build_live_config(self) -> tuple[types.LiveConnectConfig, str]:
         tgt_code = normalize_target_lang(self.config.target_lang)
-        tgt_name = LANGUAGE_OPTIONS.get(tgt_code, tgt_code)
-        domain_desc = DOMAIN_PRESETS.get(self.config.domain, DOMAIN_PRESETS["general"])
-
-        clean_glossary = (self.config.glossary or "").strip()[:600]
-        glossary_part = (
-            f" Từ điển thuật ngữ & tên riêng bắt buộc tuân thủ: {clean_glossary}."
-            if clean_glossary
-            else ""
+        sys_inst = build_live_translation_instruction(
+            target_lang=tgt_code,
+            domain=self.config.domain,
+            glossary=self.config.glossary,
+            speaker_mode=self.config.speaker_mode,
         )
 
-        sys_inst = (
-            f"Bạn là phiên dịch viên lồng tiếng cabin trực tiếp sang {tgt_name}. "
-            f"Chuyên ngành: {domain_desc} "
-            f"Dịch tự nhiên, truyền cảm, bám sát cảm xúc, nhịp nói và ngữ điệu của diễn giả gốc.{glossary_part}"
-        )
-
-        # Default: omit speech_config -> Instant Voice Replication (mirrors speaker's own voice & emotion!)
+        # Default & multi_speaker: omit speech_config -> Instant Voice Replication (mirrors speaker's voice & emotion!)
         speech_cfg = None
-        voice_label = "live:clone (Nhân bản giọng gốc)"
-        if self.config.voice.startswith("gemini:"):
+        voice_label = (
+            "live:multi (Đa nhân vật)"
+            if self.config.speaker_mode == "multi_speaker"
+            else "live:clone (Nhân bản giọng gốc)"
+        )
+        if self.config.speaker_mode != "multi_speaker" and self.config.voice.startswith("gemini:"):
             vname = self.config.voice.split(":", 1)[1]
             if vname in PRESET_STUDIO_VOICES:
                 speech_cfg = types.SpeechConfig(

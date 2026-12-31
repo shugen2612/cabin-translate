@@ -61,6 +61,7 @@
           <span>Giọng thuyết minh</span>
           <select id="sel-voice">
             <option value="live:clone" selected>🎭 Nhân bản giọng &amp; cảm xúc diễn giả gốc (End-to-End)</option>
+            <option value="multi:speakers">👥 Phân tách nhiều diễn giả (Multi-Speaker)</option>
             <option value="gemini:Aoede">🎙️ Nữ ấm áp — Ổn định 1 giọng (Aoede)</option>
             <option value="gemini:Kore">🎙️ Nữ truyền cảm — Ổn định 1 giọng (Kore)</option>
             <option value="gemini:Puck">🎙️ Nam trẻ trung — Ổn định 1 giọng (Puck)</option>
@@ -80,10 +81,30 @@
           <span><strong>Adaptive Pacing</strong> (tự tăng tốc 1.0x→1.35x chống trượt nhịp)</span>
         </label>
 
+        <label class="field checkbox-field">
+          <input type="checkbox" id="chk-direct-edge" checked />
+          <span><strong>⚡ Direct Google Edge</strong> (Ephemeral Token — bỏ trạm trung gian, giảm trễ)</span>
+        </label>
+
         <div class="field vu-field">
           <span>Mức âm thanh đầu vào</span>
           <div class="vu-track"><div id="vu-bar" class="vu-bar"></div></div>
         </div>
+      </div>
+
+      <!-- Tier 2: Bi-Directional 2-Way Meeting / Interview Bar -->
+      <div class="twoway-row">
+        <label class="field">
+          <span>🗣️ Chế độ Họp 2 chiều — Đối phương nghe ngôn ngữ</span>
+          <select id="sel-partner-lang">
+            <option value="en" selected>🇬🇧 Tiếng Anh (English)</option>
+            <option value="ja">🇯🇵 Tiếng Nhật (Japanese)</option>
+            <option value="ko">🇰🇷 Tiếng Hàn (Korean)</option>
+            <option value="zh-Hans">🇨🇳 Tiếng Trung Giản thể</option>
+          </select>
+        </label>
+        <button id="btn-reverse-mic" class="btn btn-twoway">🗣️ Nói dịch ngược → Đối phương</button>
+        <span id="badge-reverse" class="badge badge-off">Chiều ngược: Tắt</span>
       </div>
 
       <div class="glossary-row">

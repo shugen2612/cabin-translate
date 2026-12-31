@@ -27,6 +27,9 @@ data class CabinConfig(
     val showTelemetry: Boolean = false,
     val themeMode: String = "dark", // "dark" | "light"
     val glossary: String = "",
+    val directEdgeEnabled: Boolean = true,
+    val speakerMode: String = "auto", // "auto" | "multi_speaker" | "single_voice"
+    val partnerLang: String = "en",
 ) {
     private fun baseHttpUrl(): String {
         val raw = serverHost.trim().trimEnd('/')
@@ -59,6 +62,8 @@ data class CabinConfig(
     fun buildHealthUrl(): String = "${baseHttpUrl()}/health"
 
     fun buildSummarizeUrl(): String = "${baseHttpUrl()}/api/summarize"
+
+    fun buildEphemeralTokenUrl(): String = "${baseHttpUrl()}/api/ephemeral-token"
 }
 
 data class TranscriptItem(
@@ -155,6 +160,9 @@ object CabinPrefs {
             showTelemetry = sp.getBoolean("showTelemetry", false),
             themeMode = sp.getString("themeMode", "dark") ?: "dark",
             glossary = sp.getString("glossary", "") ?: "",
+            directEdgeEnabled = sp.getBoolean("directEdgeEnabled", true),
+            speakerMode = sp.getString("speakerMode", "auto") ?: "auto",
+            partnerLang = sp.getString("partnerLang", "en") ?: "en",
         )
     }
 
@@ -171,6 +179,9 @@ object CabinPrefs {
             .putBoolean("showTelemetry", config.showTelemetry)
             .putString("themeMode", config.themeMode)
             .putString("glossary", config.glossary.trim().take(600))
+            .putBoolean("directEdgeEnabled", config.directEdgeEnabled)
+            .putString("speakerMode", config.speakerMode)
+            .putString("partnerLang", config.partnerLang)
             .apply()
     }
 }

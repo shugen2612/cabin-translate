@@ -43,10 +43,27 @@
             android:textSize="12sp" />
 
         <com.google.android.material.materialswitch.MaterialSwitch
-            android:id="@+id/swDialogAdaptivePacing"
+            android:id="@+id/swDialogDirectEdge"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
+            android:checked="true"
+            android:text="⚡ Kết nối trực tiếp Google Edge"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Dùng Ephemeral Token bỏ qua trạm trung gian Render (giảm trễ ~200ms, tự dự phòng Relay khi cần)."
+            android:textColor="@color/text_muted"
+            android:textSize="11sp" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/swDialogAdaptivePacing"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
             android:checked="true"
             android:text="Tự điều chỉnh nhịp nói theo video"
             android:textColor="@color/text_primary"

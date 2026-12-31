@@ -138,6 +138,7 @@ class CabinWebSocketClient(
             put("voice", config.voice)
             put("adaptive_pacing_enabled", config.adaptivePacingEnabled)
             put("glossary", config.glossary.trim())
+            put("speaker_mode", config.speakerMode)
         }
         webSocket?.send(payload.toString())
     }

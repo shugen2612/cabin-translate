@@ -22,6 +22,7 @@ from app.config import (
     settings,
 )
 from app.pipeline.asr import BaseASR, create_asr
+from app.pipeline.ephemeral import mint_ephemeral_token
 from app.pipeline.live_e2e import GeminiLiveTranslateSession
 from app.pipeline.orchestrator import CabinSessionPipeline
 from app.pipeline.summarizer import summarize_session
@@ -29,6 +30,8 @@ from app.pipeline.translator import BaseTranslator, create_translator
 from app.pipeline.tts import MultiEngineTTS
 from app.schemas import (
     CabinSegmentEvent,
+    EphemeralTokenRequest,
+    EphemeralTokenResponse,
     LatencyMetrics,
     StatusEvent,
     SummarizeRequest,
@@ -93,17 +96,30 @@ ALLOWED_ORIGINS = {
     "https://cabin-translate.onrender.com",
 }
 
-MAX_WS_PER_IP = 3
-MAX_WS_GLOBAL = 20
+MAX_WS_PER_IP = 4
+MAX_WS_GLOBAL = 24
 TEST_TEXT_MAX_CHARS = 1500
 TEST_TEXT_RATE_LIMIT = 12  # max requests per IP per 60 seconds
 TEST_TEXT_WINDOW_SEC = 60.0
 SUMMARIZE_RATE_LIMIT = 6  # max AI summary requests per IP per 60 seconds
+EPHEMERAL_RATE_LIMIT = 10  # max Direct-to-Edge ephemeral tokens per IP per 60 seconds
 
 _ws_active_global = 0
 _ws_active_by_ip: dict[str, int] = {}
 _test_text_hits: dict[str, deque[float]] = {}
 _summarize_hits: dict[str, deque[float]] = {}
+_ephemeral_hits: dict[str, deque[float]] = {}
+
+
+def _is_allowed_origin(origin: str) -> bool:
+    if not origin:
+        return True
+    if origin in ALLOWED_ORIGINS:
+        return True
+    # Allow official Chrome / Edge / Brave Manifest V3 Extension origin
+    if origin.startswith("chrome-extension://") and len(origin) <= 64:
+        return True
+    return False
 
 
 def _extract_client_ip(headers, client) -> str:
@@ -146,6 +162,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=sorted(ALLOWED_ORIGINS),
+    allow_origin_regex=r"^chrome-extension://[a-z]{32}$",
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
@@ -245,6 +262,34 @@ async def summarize_endpoint(req: SummarizeRequest, request: Request):
     )
 
 
+@app.post("/api/ephemeral-token", response_model=EphemeralTokenResponse)
+async def create_ephemeral_token_endpoint(req: EphemeralTokenRequest, request: Request):
+    """
+    Tier 3 Direct-to-Edge Provisioner: mints a single-use, 30-min Gemini Live Ephemeral Token
+    locked to `gemini-4-live-translate` so clients connect straight to Google Edge without
+    relaying media through Render.
+    """
+    client_ip = _extract_client_ip(request.headers, request.client)
+    _check_rate_limit(_ephemeral_hits, client_ip, EPHEMERAL_RATE_LIMIT)
+    if not settings.gemini_api_key.strip():
+        raise HTTPException(status_code=503, detail="Chưa cấu hình GEMINI_API_KEY trên máy chủ.")
+    try:
+        return await mint_ephemeral_token(
+            api_key=settings.gemini_api_key,
+            model=settings.gemini_live_translate_model,
+            target_lang=req.target_lang,
+            voice=req.voice,
+            glossary=req.glossary,
+            speaker_mode=req.speaker_mode,
+        )
+    except Exception as exc:
+        logger.warning("Failed minting Ephemeral Token: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail="Không tạo được Ephemeral Token lúc này — hãy dùng kết nối Relay mặc định.",
+        )
+
+
 @app.websocket("/ws/cabin")
 async def cabin_websocket(ws: WebSocket):
     """
@@ -254,7 +299,7 @@ async def cabin_websocket(ws: WebSocket):
     global _ws_active_global
 
     origin = ws.headers.get("origin", "").strip()
-    if origin and origin not in ALLOWED_ORIGINS:
+    if not _is_allowed_origin(origin):
         logger.warning("Rejected WebSocket from unauthorized origin: %s", origin)
         await ws.close(code=1008, reason="Origin not allowed")
         return
