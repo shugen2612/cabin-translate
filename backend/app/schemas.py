@@ -1,24 +1,37 @@
 """Pydantic schemas for WebSocket messages and Pipeline data."""
 
 from typing import Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from app.config import normalize_target_lang
 
 PacingMode = Literal["normal", "concise", "summary"]
 PipelineMode = Literal["cascaded", "live_e2e"]
 DomainKey = Literal["general", "it", "business", "academic"]
-SourceLangKey = Literal["auto", "en", "vi", "zh", "ja", "ko"]
-TargetLangKey = Literal["vi", "en", "zh", "ja", "ko"]
+SourceLangKey = str
+TargetLangKey = str
 
 
 class SessionConfig(BaseModel):
     mode: PipelineMode = "cascaded"
-    source_lang: SourceLangKey = "en"
+    source_lang: SourceLangKey = "auto"
     target_lang: TargetLangKey = "vi"
     domain: DomainKey = "general"
     voice: str = "gtts:auto"
     pacing_mode: PacingMode = "normal"
     adaptive_pacing_enabled: bool = True
     glossary: str = ""
+
+    @field_validator("target_lang", mode="before")
+    @classmethod
+    def _norm_target(cls, v: str) -> str:
+        return normalize_target_lang(v)
+
+    @field_validator("source_lang", mode="before")
+    @classmethod
+    def _norm_source(cls, v: str) -> str:
+        raw = (v or "auto").strip()
+        return "auto" if raw.lower() == "auto" else normalize_target_lang(raw)
 
 
 class LatencyMetrics(BaseModel):

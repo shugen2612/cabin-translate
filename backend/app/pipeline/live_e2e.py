@@ -15,19 +15,10 @@ import numpy as np
 from google import genai
 from google.genai import types
 
-from app.config import DOMAIN_PRESETS, LANGUAGE_OPTIONS, settings
+from app.config import DOMAIN_PRESETS, LANGUAGE_OPTIONS, normalize_target_lang, settings
 from app.schemas import SessionConfig, StatusEvent
 
 logger = logging.getLogger(__name__)
-
-# Map our short UI language codes to BCP-47 codes expected by TranslationConfig
-LIVE_LANG_MAP = {
-    "vi": "vi",
-    "en": "en",
-    "zh": "zh",
-    "ja": "ja",
-    "ko": "ko",
-}
 
 PRESET_STUDIO_VOICES = {"Kore", "Aoede", "Puck", "Charon"}
 
@@ -220,8 +211,8 @@ class GeminiLiveTranslateSession:
         self._audio_in_queue.put_nowait(pcm_bytes)
 
     def _build_live_config(self) -> tuple[types.LiveConnectConfig, str]:
-        tgt_code = LIVE_LANG_MAP.get(self.config.target_lang, "vi")
-        tgt_name = LANGUAGE_OPTIONS.get(self.config.target_lang, self.config.target_lang)
+        tgt_code = normalize_target_lang(self.config.target_lang)
+        tgt_name = LANGUAGE_OPTIONS.get(tgt_code, tgt_code)
         domain_desc = DOMAIN_PRESETS.get(self.config.domain, DOMAIN_PRESETS["general"])
 
         clean_glossary = (self.config.glossary or "").strip()[:600]

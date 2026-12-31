@@ -171,7 +171,16 @@ class GoogleFastTTS:
 
     async def synthesize(self, text: str, lang: str = "vi") -> Tuple[bytes, str, float]:
         t0 = time.perf_counter()
-        tl = "zh-CN" if lang == "zh" else lang
+        gtts_lang_map = {
+            "zh": "zh-CN",
+            "zh-Hans": "zh-CN",
+            "zh-Hant": "zh-TW",
+            "pt-BR": "pt",
+            "pt-PT": "pt",
+            "fil": "tl",
+            "he": "iw",
+        }
+        tl = gtts_lang_map.get(lang, lang)
         chunks_text = _split_short_clauses(text, max_len=160)
         mp3_parts = []
         for part in chunks_text:

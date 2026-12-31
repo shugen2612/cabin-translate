@@ -14,12 +14,15 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,6 +34,8 @@ import com.cabintranslate.app.R
 import com.cabintranslate.app.databinding.ActivityMainBinding
 import com.cabintranslate.app.model.CabinConfig
 import com.cabintranslate.app.model.CabinHistoryStore
+import com.cabintranslate.app.model.CabinLanguage
+import com.cabintranslate.app.model.CabinLanguages
 import com.cabintranslate.app.model.CabinPrefs
 import com.cabintranslate.app.model.CabinStateBus
 import com.cabintranslate.app.model.DEFAULT_CLOUD_SERVER
@@ -53,20 +58,12 @@ class MainActivity : AppCompatActivity() {
     private var lastObservedOverlayVisible: Boolean? = null
 
     private var currentMode: String = "live_e2e"
+    private var currentTargetLang: String = "vi"
     private var currentThemeMode: String = "dark"
     private var adaptivePacingEnabled: Boolean = true
     private var showTelemetry: Boolean = false
     private var currentGlossary: String = ""
     private var cachedSummary: SummaryResult? = null
-
-    private val targetLangCodes = listOf("vi", "en", "zh", "ja", "ko")
-    private val targetLangLabels = listOf(
-        "🇻🇳 Tiếng Việt",
-        "🇬🇧 Tiếng Anh",
-        "🇨🇳 Tiếng Trung",
-        "🇯🇵 Tiếng Nhật",
-        "🇰🇷 Tiếng Hàn",
-    )
 
     private val voiceCodes = listOf(
         "live:clone",
@@ -197,7 +194,6 @@ class MainActivity : AppCompatActivity() {
                 override fun onNothingSelected(parent: AdapterView<*>?) {}
             }
         }
-        bindSpinner(binding.spTargetLang, targetLangLabels)
         bindSpinner(binding.spVoice, voiceLabels)
     }
 
@@ -206,13 +202,14 @@ class MainActivity : AppCompatActivity() {
         suppressSwitchCallbacks = true
         val cfg = CabinPrefs.load(this)
         currentMode = cfg.mode
+        currentTargetLang = CabinLanguages.normalizeCode(cfg.targetLang)
         currentThemeMode = cfg.themeMode
         adaptivePacingEnabled = cfg.adaptivePacingEnabled
         showTelemetry = cfg.showTelemetry
         currentGlossary = cfg.glossary
 
         binding.btnToggleTheme.text = if (currentThemeMode == "light") "🌙" else "☀️"
-        binding.spTargetLang.setSelection(targetLangCodes.indexOf(cfg.targetLang).coerceAtLeast(0))
+        binding.tvSelectedTargetLang.text = CabinLanguages.findByCode(currentTargetLang).label
         binding.spVoice.setSelection(voiceCodes.indexOf(cfg.voice).coerceAtLeast(0))
         binding.swShowOverlay.isChecked = cfg.showOverlay
         binding.tvMetrics.visibility = if (showTelemetry) View.VISIBLE else View.GONE
@@ -224,7 +221,7 @@ class MainActivity : AppCompatActivity() {
         serverHost = DEFAULT_CLOUD_SERVER,
         mode = currentMode,
         sourceLang = "auto",
-        targetLang = targetLangCodes[binding.spTargetLang.selectedItemPosition],
+        targetLang = currentTargetLang,
         domain = "general",
         voice = voiceCodes[binding.spVoice.selectedItemPosition],
         baseSpeed = 1.15f,
@@ -272,6 +269,10 @@ class MainActivity : AppCompatActivity() {
             showSettingsDialog()
         }
 
+        binding.btnSelectTargetLang.setOnClickListener {
+            showLanguagePickerDialog()
+        }
+
         binding.btnOpenSummary.setOnClickListener {
             showTranscriptSummaryDialog()
         }
@@ -305,6 +306,53 @@ class MainActivity : AppCompatActivity() {
                 ensurePermissionsAndStart()
             }
         }
+    }
+
+    private fun showLanguagePickerDialog() {
+        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_language_picker, null)
+        val etSearch = dialogView.findViewById<EditText>(R.id.etLangSearch)
+        val lvLanguages = dialogView.findViewById<ListView>(R.id.lvLanguages)
+
+        var filtered: List<CabinLanguage> = CabinLanguages.ALL
+        val adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_list_item_1,
+            filtered.map { it.label }.toMutableList(),
+        )
+        lvLanguages.adapter = adapter
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("🌐 Chọn ngôn ngữ dịch ra (78)")
+            .setView(dialogView)
+            .setNegativeButton("Đóng", null)
+            .create()
+
+        etSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val q = CabinLanguage.normalizeForSearch(s?.toString().orEmpty().trim())
+                filtered = if (q.isEmpty()) {
+                    CabinLanguages.ALL
+                } else {
+                    CabinLanguages.ALL.filter { it.searchKey.contains(q) }
+                }
+                adapter.clear()
+                adapter.addAll(filtered.map { it.label })
+                adapter.notifyDataSetChanged()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        lvLanguages.setOnItemClickListener { _, _, position, _ ->
+            val picked = filtered.getOrNull(position) ?: return@setOnItemClickListener
+            currentTargetLang = picked.code
+            binding.tvSelectedTargetLang.text = picked.label
+            saveCurrentConfig()
+            pushLiveConfigIfRunning()
+            dialog.dismiss()
+        }
+
+        dialog.show()
     }
 
     private fun showSettingsDialog() {
@@ -554,11 +602,10 @@ class MainActivity : AppCompatActivity() {
                     if (st.activeMode != currentMode) {
                         currentMode = st.activeMode
                     }
-                    val targetIdx = targetLangCodes.indexOf(st.activeTargetLang)
-                    if (targetIdx >= 0 && binding.spTargetLang.selectedItemPosition != targetIdx) {
-                        suppressSpinnerCallbacks = true
-                        binding.spTargetLang.setSelection(targetIdx)
-                        suppressSpinnerCallbacks = false
+                    val normTgt = CabinLanguages.normalizeCode(st.activeTargetLang)
+                    if (normTgt != currentTargetLang) {
+                        currentTargetLang = normTgt
+                        binding.tvSelectedTargetLang.text = CabinLanguages.findByCode(normTgt).label
                     }
                     if (lastObservedOverlayVisible != st.isOverlayVisible) {
                         lastObservedOverlayVisible = st.isOverlayVisible

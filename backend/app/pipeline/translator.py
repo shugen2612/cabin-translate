@@ -221,8 +221,16 @@ class FreeFallbackTranslator(BaseTranslator):
             return source_text.strip(), 0.0
 
         t0 = time.perf_counter()
-        sl = "auto" if source_lang == "auto" else source_lang
-        tl = "zh-CN" if target_lang == "zh" else target_lang
+        google_lang_map = {
+            "zh": "zh-CN",
+            "zh-Hans": "zh-CN",
+            "zh-Hant": "zh-TW",
+            "pt-BR": "pt",
+            "pt-PT": "pt",
+            "fil": "tl",
+        }
+        sl = "auto" if source_lang == "auto" else google_lang_map.get(source_lang, source_lang)
+        tl = google_lang_map.get(target_lang, target_lang)
         out_text = ""
         try:
             resp = await self._http.get(

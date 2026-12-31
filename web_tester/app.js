@@ -255,11 +255,24 @@ function showBanner(msg) {
 
 const LANG_FLAGS = {
   auto: "🌐",
-  en: "🇬🇧",
   vi: "🇻🇳",
+  en: "🇬🇧",
+  "zh-Hans": "🇨🇳",
+  "zh-Hant": "🇹🇼",
   zh: "🇨🇳",
   ja: "🇯🇵",
   ko: "🇰🇷",
+  fr: "🇫🇷",
+  de: "🇩🇪",
+  es: "🇪🇸",
+  ru: "🇷🇺",
+  th: "🇹🇭",
+  id: "🇮🇩",
+  "pt-BR": "🇧🇷",
+  "pt-PT": "🇵🇹",
+  it: "🇮🇹",
+  ar: "🇸🇦",
+  hi: "🇮🇳",
 };
 
 function syncVoiceOptionsForTargetLang() {
@@ -660,11 +673,52 @@ el.btnExport.addEventListener("click", () => {
   a.click();
 });
 
-// Load server info on startup
+// Load server info & dynamically populate all 78 target languages on startup
+function populateTargetLanguages(langMap) {
+  if (!langMap || typeof langMap !== "object") return;
+  const entries = Object.entries(langMap);
+  if (entries.length === 0) return;
+
+  const saved = localStorage.getItem("cabin_target_lang") || el.selTgtLang.value || "vi";
+  el.selTgtLang.innerHTML = "";
+
+  const popularCount = 17;
+  const popGroup = document.createElement("optgroup");
+  popGroup.label = "⭐ Phổ biến";
+  const allGroup = document.createElement("optgroup");
+  allGroup.label = `🌐 Tất cả (${entries.length} ngôn ngữ)`;
+
+  entries.forEach(([code, name], idx) => {
+    const opt = document.createElement("option");
+    opt.value = code;
+    const flag = LANG_FLAGS[code] ? `${LANG_FLAGS[code]} ` : "🌐 ";
+    opt.textContent = `${flag}${name}`;
+    if (idx < popularCount) {
+      popGroup.appendChild(opt);
+    } else {
+      allGroup.appendChild(opt);
+    }
+  });
+
+  el.selTgtLang.appendChild(popGroup);
+  if (allGroup.children.length > 0) {
+    el.selTgtLang.appendChild(allGroup);
+  }
+  el.selTgtLang.value = langMap[saved] ? saved : "vi";
+  syncVoiceOptionsForTargetLang();
+}
+
+el.selTgtLang.addEventListener("change", () => {
+  localStorage.setItem("cabin_target_lang", el.selTgtLang.value);
+});
+
 async function initServerInfo() {
   try {
     const res = await fetch("/api/info");
     const info = await res.json();
+    if (info.target_languages) {
+      populateTargetLanguages(info.target_languages);
+    }
     el.badgeAsr.textContent = `ASR: ${info.asr_model} (${info.asr_device})`;
     el.badgeMt.textContent = `MT: ${info.translator_backend}`;
     if (info.translator_backend === "free-fallback") {

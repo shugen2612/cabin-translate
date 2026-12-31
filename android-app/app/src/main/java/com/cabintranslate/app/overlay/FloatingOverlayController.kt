@@ -13,6 +13,7 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.cabintranslate.app.R
+import com.cabintranslate.app.model.CabinLanguages
 import com.cabintranslate.app.model.CabinPrefs
 import com.cabintranslate.app.model.CabinStateBus
 import kotlinx.coroutines.CoroutineScope
@@ -178,7 +179,7 @@ class FloatingOverlayController(
                 }
                 if (tvStatus.text != nextStatus) tvStatus.text = nextStatus
 
-                val nextLang = "→ ${st.activeTargetLang.uppercase(Locale.US)}"
+                val nextLang = "→ ${CabinLanguages.shortBadge(st.activeTargetLang)}"
                 if (btnCycleLang.text != nextLang) btnCycleLang.text = nextLang
 
                 val nextPause = if (st.isPaused) "▶" else "⏸"

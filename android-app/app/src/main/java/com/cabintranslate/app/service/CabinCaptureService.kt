@@ -25,6 +25,7 @@ import com.cabintranslate.app.audio.AdaptivePacingPlayer
 import com.cabintranslate.app.audio.PcmStreamPlayer
 import com.cabintranslate.app.audio.PlaybackAudioCapturer
 import com.cabintranslate.app.model.CabinHistoryStore
+import com.cabintranslate.app.model.CabinLanguages
 import com.cabintranslate.app.model.CabinPrefs
 import com.cabintranslate.app.model.CabinStateBus
 import com.cabintranslate.app.network.CabinWebSocketClient
@@ -333,9 +334,10 @@ class CabinCaptureService : Service() {
             },
             onCycleTargetLang = {
                 pcmStreamPlayer?.clearQueue()
-                val langs = listOf("vi", "en", "zh", "ja", "ko")
+                val langs = CabinLanguages.QUICK_CYCLE_CODES
                 val cur = CabinPrefs.load(this)
-                val nextIdx = (langs.indexOf(cur.targetLang) + 1) % langs.size
+                val curNorm = CabinLanguages.normalizeCode(cur.targetLang)
+                val nextIdx = (langs.indexOf(curNorm) + 1) % langs.size
                 val nextTgt = langs[nextIdx]
                 val updated = cur.copy(sourceLang = "auto", targetLang = nextTgt)
                 CabinPrefs.save(this, updated)
@@ -343,7 +345,7 @@ class CabinCaptureService : Service() {
                     it.copy(
                         activeSourceLang = "auto",
                         activeTargetLang = updated.targetLang,
-                        lastTargetText = "🌐 Đã đổi ngôn ngữ dịch sang ${nextTgt.uppercase()}...",
+                        lastTargetText = "🌐 Đã đổi ngôn ngữ dịch sang ${CabinLanguages.findByCode(nextTgt).label}...",
                     )
                 }
                 wsClient?.sendConfig(updated)

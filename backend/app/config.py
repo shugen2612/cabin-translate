@@ -40,16 +40,118 @@ DOMAIN_PRESETS: Dict[str, str] = {
     ),
 }
 
+# Complete official 78 languages supported by Gemini 4 Live Translate (BCP-47 codes).
+# Popular languages are ordered first for fast selection, followed alphabetically.
 LANGUAGE_OPTIONS: Dict[str, str] = {
-    "en": "Tiếng Anh (English)",
+    # Popular languages first
     "vi": "Tiếng Việt (Vietnamese)",
-    "zh": "Tiếng Trung (Chinese)",
+    "en": "Tiếng Anh (English)",
+    "zh-Hans": "Tiếng Trung Giản thể (Chinese Simplified)",
+    "zh-Hant": "Tiếng Trung Phồn thể (Chinese Traditional)",
     "ja": "Tiếng Nhật (Japanese)",
     "ko": "Tiếng Hàn (Korean)",
+    "fr": "Tiếng Pháp (French)",
+    "de": "Tiếng Đức (German)",
+    "es": "Tiếng Tây Ban Nha (Spanish)",
+    "ru": "Tiếng Nga (Russian)",
+    "th": "Tiếng Thái (Thai)",
+    "id": "Tiếng Indonesia (Indonesian)",
+    "pt-BR": "Tiếng Bồ Đào Nha — Brazil (Portuguese Brazil)",
+    "pt-PT": "Tiếng Bồ Đào Nha — Bồ Đào Nha (Portuguese Portugal)",
+    "it": "Tiếng Ý (Italian)",
+    "ar": "Tiếng Ả Rập (Arabic)",
+    "hi": "Tiếng Hindi (Hindi)",
+    # Remaining official supported languages (alphabetical)
+    "af": "Tiếng Afrikaans (Afrikaans)",
+    "ak": "Tiếng Akan (Akan)",
+    "sq": "Tiếng Albania (Albanian)",
+    "am": "Tiếng Amhara (Amharic)",
+    "hy": "Tiếng Armenia (Armenian)",
+    "az": "Tiếng Azerbaijan (Azerbaijani)",
+    "eu": "Tiếng Basque (Basque)",
+    "be": "Tiếng Belarus (Belarusian)",
+    "bn": "Tiếng Bengal (Bengali)",
+    "bg": "Tiếng Bulgaria (Bulgarian)",
+    "my": "Tiếng Miến Điện (Burmese)",
+    "ca": "Tiếng Catalan (Catalan)",
+    "hr": "Tiếng Croatia (Croatian)",
+    "cs": "Tiếng Séc (Czech)",
+    "da": "Tiếng Đan Mạch (Danish)",
+    "nl": "Tiếng Hà Lan (Dutch)",
+    "et": "Tiếng Estonia (Estonian)",
+    "fil": "Tiếng Philippines (Filipino)",
+    "fi": "Tiếng Phần Lan (Finnish)",
+    "gl": "Tiếng Galicia (Galician)",
+    "ka": "Tiếng Gruzia (Georgian)",
+    "el": "Tiếng Hy Lạp (Greek)",
+    "gu": "Tiếng Gujarat (Gujarati)",
+    "ha": "Tiếng Hausa (Hausa)",
+    "he": "Tiếng Do Thái (Hebrew)",
+    "hu": "Tiếng Hungary (Hungarian)",
+    "is": "Tiếng Iceland (Icelandic)",
+    "jv": "Tiếng Java (Javanese)",
+    "kn": "Tiếng Kannada (Kannada)",
+    "kk": "Tiếng Kazakh (Kazakh)",
+    "km": "Tiếng Khmer (Khmer)",
+    "rw": "Tiếng Kinyarwanda (Kinyarwanda)",
+    "lo": "Tiếng Lào (Lao)",
+    "lv": "Tiếng Latvia (Latvian)",
+    "lt": "Tiếng Litva (Lithuanian)",
+    "mk": "Tiếng Macedonia (Macedonian)",
+    "ms": "Tiếng Mã Lai (Malay)",
+    "ml": "Tiếng Malayalam (Malayalam)",
+    "mr": "Tiếng Marathi (Marathi)",
+    "mn": "Tiếng Mông Cổ (Mongolian)",
+    "ne": "Tiếng Nepal (Nepali)",
+    "no": "Tiếng Na Uy (Norwegian)",
+    "fa": "Tiếng Ba Tư (Persian)",
+    "pl": "Tiếng Ba Lan (Polish)",
+    "pa": "Tiếng Punjab (Punjabi)",
+    "ro": "Tiếng Romania (Romanian)",
+    "sr": "Tiếng Serbia (Serbian)",
+    "sd": "Tiếng Sindhi (Sindhi)",
+    "si": "Tiếng Sinhala (Sinhala)",
+    "sk": "Tiếng Slovakia (Slovak)",
+    "sl": "Tiếng Slovenia (Slovenian)",
+    "su": "Tiếng Sunda (Sundanese)",
+    "sw": "Tiếng Swahili (Swahili)",
+    "sv": "Tiếng Thụy Điển (Swedish)",
+    "ta": "Tiếng Tamil (Tamil)",
+    "te": "Tiếng Telugu (Telugu)",
+    "tr": "Tiếng Thổ Nhĩ Kỳ (Turkish)",
+    "uk": "Tiếng Ukraina (Ukrainian)",
+    "ur": "Tiếng Urdu (Urdu)",
+    "uz": "Tiếng Uzbek (Uzbek)",
+    "zu": "Tiếng Zulu (Zulu)",
 }
 
+# Normalize legacy short codes (e.g., "zh" -> "zh-Hans", "nb" -> "no")
+LANGUAGE_ALIASES: Dict[str, str] = {
+    "zh": "zh-Hans",
+    "zh-cn": "zh-Hans",
+    "zh-tw": "zh-Hant",
+    "pt": "pt-BR",
+    "nb": "no",
+    "tl": "fil",
+    "iw": "he",
+}
+
+
+def normalize_target_lang(code: str) -> str:
+    raw = (code or "vi").strip()
+    if raw in LANGUAGE_OPTIONS:
+        return raw
+    lowered = raw.lower()
+    if lowered in LANGUAGE_ALIASES:
+        return LANGUAGE_ALIASES[lowered]
+    for k in LANGUAGE_OPTIONS:
+        if k.lower() == lowered:
+            return k
+    return "vi"
+
+
 SOURCE_LANGUAGE_OPTIONS: Dict[str, str] = {
-    "auto": "Tự động nhận diện (Auto)",
+    "auto": "Tự động nhận diện (70+ ngôn ngữ)",
     **LANGUAGE_OPTIONS,
 }
 
