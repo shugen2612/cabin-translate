@@ -454,3 +454,10 @@ if WEB_TESTER_DIR.is_dir():
     @app.get("/")
     async def serve_index():
         return FileResponse(str(WEB_TESTER_DIR / "index.html"))
+
+    @app.get("/favicon.ico")
+    async def serve_favicon():
+        ico = WEB_TESTER_DIR / "favicon.ico"
+        if ico.is_file():
+            return FileResponse(str(ico), media_type="image/x-icon")
+        return FileResponse(str(WEB_TESTER_DIR / "favicon.svg"), media_type="image/svg+xml")
