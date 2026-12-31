@@ -20,7 +20,6 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -55,19 +54,10 @@ class MainActivity : AppCompatActivity() {
 
     private var currentMode: String = "live_e2e"
     private var currentThemeMode: String = "dark"
+    private var adaptivePacingEnabled: Boolean = true
     private var showTelemetry: Boolean = false
     private var currentGlossary: String = ""
     private var cachedSummary: SummaryResult? = null
-
-    private val sourceLangCodes = listOf("en", "vi", "zh", "ja", "ko", "auto")
-    private val sourceLangLabels = listOf(
-        "🇬🇧 Tiếng Anh",
-        "🇻🇳 Tiếng Việt",
-        "🇨🇳 Tiếng Trung",
-        "🇯🇵 Tiếng Nhật",
-        "🇰🇷 Tiếng Hàn",
-        "🌐 Tự nhận diện",
-    )
 
     private val targetLangCodes = listOf("vi", "en", "zh", "ja", "ko")
     private val targetLangLabels = listOf(
@@ -80,19 +70,17 @@ class MainActivity : AppCompatActivity() {
 
     private val voiceCodes = listOf(
         "live:clone",
-        "gtts:auto",
-        "gemini:Kore",
         "gemini:Aoede",
+        "gemini:Kore",
         "gemini:Puck",
         "gemini:Charon",
     )
     private val voiceLabels = listOf(
-        "🎭 Nhân bản giọng & cảm xúc gốc (End-to-End)",
-        "⭐ Giọng tiêu chuẩn (Ổn định, mượt)",
-        "🎙️ Nữ truyền cảm (Studio)",
-        "🎙️ Nữ ấm áp (Studio)",
-        "🎙️ Nam trẻ trung (Studio)",
-        "🎙️ Nam trầm (Studio)",
+        "🎭 Nhân bản giọng & cảm xúc gốc",
+        "🎙️ Nữ ấm áp (Ổn định 1 giọng)",
+        "🎙️ Nữ truyền cảm (Ổn định 1 giọng)",
+        "🎙️ Nam trẻ trung (Ổn định 1 giọng)",
+        "🎙️ Nam trầm (Ổn định 1 giọng)",
     )
 
     private val permissionLauncher = registerForActivityResult(
@@ -209,7 +197,6 @@ class MainActivity : AppCompatActivity() {
                 override fun onNothingSelected(parent: AdapterView<*>?) {}
             }
         }
-        bindSpinner(binding.spSourceLang, sourceLangLabels)
         bindSpinner(binding.spTargetLang, targetLangLabels)
         bindSpinner(binding.spVoice, voiceLabels)
     }
@@ -220,63 +207,28 @@ class MainActivity : AppCompatActivity() {
         val cfg = CabinPrefs.load(this)
         currentMode = cfg.mode
         currentThemeMode = cfg.themeMode
+        adaptivePacingEnabled = cfg.adaptivePacingEnabled
         showTelemetry = cfg.showTelemetry
         currentGlossary = cfg.glossary
 
         binding.btnToggleTheme.text = if (currentThemeMode == "light") "🌙" else "☀️"
-        binding.spSourceLang.setSelection(sourceLangCodes.indexOf(cfg.sourceLang).coerceAtLeast(0))
         binding.spTargetLang.setSelection(targetLangCodes.indexOf(cfg.targetLang).coerceAtLeast(0))
         binding.spVoice.setSelection(voiceCodes.indexOf(cfg.voice).coerceAtLeast(0))
-        val speedProgress = ((cfg.baseSpeed - 0.90f) * 100f).toInt().coerceIn(0, 60)
-        binding.sbBaseSpeed.progress = speedProgress
-        binding.tvBaseSpeedLabel.text = String.format(Locale.US, "%.2fx", cfg.baseSpeed)
-        binding.swAdaptivePacing.isChecked = cfg.adaptivePacingEnabled
         binding.swShowOverlay.isChecked = cfg.showOverlay
         binding.tvMetrics.visibility = if (showTelemetry) View.VISIBLE else View.GONE
-        updateModeButtonsUi()
         suppressSwitchCallbacks = false
         suppressSpinnerCallbacks = false
-    }
-
-    private fun updateModeButtonsUi() {
-        val activeBg = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.chip_active_bg))
-        val activeText = ContextCompat.getColor(this, R.color.chip_active_text)
-        val idleBg = ColorStateList.valueOf(ContextCompat.getColor(this, R.color.surface_deep))
-        val idleText = ContextCompat.getColor(this, R.color.text_muted)
-
-        val isE2E = currentMode == "live_e2e"
-        binding.btnModeE2E.backgroundTintList = if (isE2E) activeBg else idleBg
-        binding.btnModeE2E.setTextColor(if (isE2E) activeText else idleText)
-
-        binding.btnModeCascaded.backgroundTintList = if (!isE2E) activeBg else idleBg
-        binding.btnModeCascaded.setTextColor(if (!isE2E) activeText else idleText)
-    }
-
-    private fun selectMode(newMode: String) {
-        if (currentMode == newMode) return
-        currentMode = newMode
-        val curVoice = voiceCodes[binding.spVoice.selectedItemPosition]
-        suppressSpinnerCallbacks = true
-        if (newMode == "live_e2e" && !curVoice.startsWith("live:") && !curVoice.startsWith("gemini:")) {
-            binding.spVoice.setSelection(voiceCodes.indexOf("live:clone"))
-        } else if (newMode == "cascaded" && curVoice == "live:clone") {
-            binding.spVoice.setSelection(voiceCodes.indexOf("gtts:auto"))
-        }
-        suppressSpinnerCallbacks = false
-        updateModeButtonsUi()
-        saveCurrentConfig()
-        pushLiveConfigIfRunning()
     }
 
     private fun readConfigFromUi(): CabinConfig = CabinConfig(
         serverHost = DEFAULT_CLOUD_SERVER,
         mode = currentMode,
-        sourceLang = sourceLangCodes[binding.spSourceLang.selectedItemPosition],
+        sourceLang = "auto",
         targetLang = targetLangCodes[binding.spTargetLang.selectedItemPosition],
         domain = "general",
         voice = voiceCodes[binding.spVoice.selectedItemPosition],
-        baseSpeed = (0.90f + binding.sbBaseSpeed.progress / 100f).coerceIn(0.90f, 1.50f),
-        adaptivePacingEnabled = binding.swAdaptivePacing.isChecked,
+        baseSpeed = 1.15f,
+        adaptivePacingEnabled = adaptivePacingEnabled,
         showOverlay = binding.swShowOverlay.isChecked,
         showTelemetry = showTelemetry,
         themeMode = currentThemeMode,
@@ -324,42 +276,6 @@ class MainActivity : AppCompatActivity() {
             showTranscriptSummaryDialog()
         }
 
-        binding.btnModeE2E.setOnClickListener { selectMode("live_e2e") }
-        binding.btnModeCascaded.setOnClickListener { selectMode("cascaded") }
-
-        binding.btnSwapLang.setOnClickListener {
-            val curSrc = sourceLangCodes[binding.spSourceLang.selectedItemPosition]
-            val curTgt = targetLangCodes[binding.spTargetLang.selectedItemPosition]
-            val newSrcIdx = sourceLangCodes.indexOf(curTgt).coerceAtLeast(0)
-            val newTgtCode = if (curSrc == "auto") "vi" else curSrc
-            val newTgtIdx = targetLangCodes.indexOf(newTgtCode).coerceAtLeast(0)
-            suppressSpinnerCallbacks = true
-            binding.spSourceLang.setSelection(newSrcIdx)
-            binding.spTargetLang.setSelection(newTgtIdx)
-            suppressSpinnerCallbacks = false
-            saveCurrentConfig()
-            pushLiveConfigIfRunning()
-        }
-
-        binding.sbBaseSpeed.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                val spd = 0.90f + progress / 100f
-                binding.tvBaseSpeedLabel.text = String.format(Locale.US, "%.2fx", spd)
-                if (fromUser) {
-                    saveCurrentConfig()
-                    pushLiveConfigIfRunning()
-                }
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
-        })
-
-        binding.swAdaptivePacing.setOnCheckedChangeListener { _, _ ->
-            if (suppressSwitchCallbacks) return@setOnCheckedChangeListener
-            saveCurrentConfig()
-            pushLiveConfigIfRunning()
-        }
-
         binding.swShowOverlay.setOnCheckedChangeListener { _, isChecked ->
             if (suppressSwitchCallbacks) return@setOnCheckedChangeListener
             if (isChecked && CabinStateBus.state.value.isRunning && !Settings.canDrawOverlays(this)) {
@@ -394,10 +310,14 @@ class MainActivity : AppCompatActivity() {
     private fun showSettingsDialog() {
         val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_server_settings, null)
         val etGlossary = dialogView.findViewById<EditText>(R.id.etDialogGlossary)
+        val swAdaptive = dialogView.findViewById<MaterialSwitch>(R.id.swDialogAdaptivePacing)
+        val swFallbackMode = dialogView.findViewById<MaterialSwitch>(R.id.swDialogFallbackMode)
         val swTelemetry = dialogView.findViewById<MaterialSwitch>(R.id.swDialogTelemetry)
         val btnDialogBrowser = dialogView.findViewById<MaterialButton>(R.id.btnDialogOpenBrowser)
 
         etGlossary.setText(currentGlossary)
+        swAdaptive.isChecked = adaptivePacingEnabled
+        swFallbackMode.isChecked = (currentMode == "cascaded")
         swTelemetry.isChecked = showTelemetry
 
         val dialog = MaterialAlertDialogBuilder(this)
@@ -406,15 +326,13 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Đóng", null)
             .setPositiveButton("Lưu") { _, _ ->
                 currentGlossary = etGlossary.text.toString().trim().take(600)
+                adaptivePacingEnabled = swAdaptive.isChecked
+                currentMode = if (swFallbackMode.isChecked) "cascaded" else "live_e2e"
                 showTelemetry = swTelemetry.isChecked
                 binding.tvMetrics.visibility = if (showTelemetry) View.VISIBLE else View.GONE
                 saveCurrentConfig()
                 pushLiveConfigIfRunning()
-                Toast.makeText(
-                    this,
-                    if (currentGlossary.isNotEmpty()) "Đã lưu cài đặt & từ điển thuật ngữ!" else "Đã lưu cài đặt.",
-                    Toast.LENGTH_SHORT,
-                ).show()
+                Toast.makeText(this, "Đã lưu cài đặt!", Toast.LENGTH_SHORT).show()
             }
             .create()
 
@@ -635,7 +553,12 @@ class MainActivity : AppCompatActivity() {
                     )
                     if (st.activeMode != currentMode) {
                         currentMode = st.activeMode
-                        updateModeButtonsUi()
+                    }
+                    val targetIdx = targetLangCodes.indexOf(st.activeTargetLang)
+                    if (targetIdx >= 0 && binding.spTargetLang.selectedItemPosition != targetIdx) {
+                        suppressSpinnerCallbacks = true
+                        binding.spTargetLang.setSelection(targetIdx)
+                        suppressSpinnerCallbacks = false
                     }
                     if (lastObservedOverlayVisible != st.isOverlayVisible) {
                         lastObservedOverlayVisible = st.isOverlayVisible

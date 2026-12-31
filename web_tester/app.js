@@ -13,9 +13,7 @@ const el = {
   btnReset: document.getElementById("btn-reset"),
   btnSummarize: document.getElementById("btn-summarize"),
   btnExport: document.getElementById("btn-export"),
-  selSrcLang: document.getElementById("sel-src-lang"),
   selTgtLang: document.getElementById("sel-tgt-lang"),
-  btnSwapLang: document.getElementById("btn-swap-lang"),
   selMode: document.getElementById("sel-mode"),
   selVoice: document.getElementById("sel-voice"),
   txtGlossary: document.getElementById("txt-glossary"),
@@ -307,7 +305,7 @@ function appendSegmentLog(evt) {
   });
   el.segCount.textContent = `${experimentRows.length} đoạn`;
 
-  const srcFlag = LANG_FLAGS[evt.source_lang || el.selSrcLang.value] || "🌐";
+  const srcFlag = LANG_FLAGS[evt.source_lang || "auto"] || "🌐";
   const tgtFlag = LANG_FLAGS[evt.target_lang || el.selTgtLang.value] || "🌐";
   const card = document.createElement("div");
   card.className = "seg-item";
@@ -334,7 +332,7 @@ function sendConfig() {
     ws.send(JSON.stringify({
       type: "config",
       mode: el.selMode.value,
-      source_lang: el.selSrcLang.value,
+      source_lang: "auto",
       target_lang: el.selTgtLang.value,
       voice: el.selVoice.value,
       adaptive_pacing_enabled: el.chkPacing.checked,
@@ -496,16 +494,7 @@ function stopCapture() {
 el.btnTab.addEventListener("click", () => startCapture("tab"));
 el.btnMic.addEventListener("click", () => startCapture("mic"));
 el.btnStop.addEventListener("click", () => stopCapture());
-el.selSrcLang.addEventListener("change", sendConfig);
 el.selTgtLang.addEventListener("change", () => {
-  syncVoiceOptionsForTargetLang();
-  sendConfig();
-});
-el.btnSwapLang.addEventListener("click", () => {
-  const curSrc = el.selSrcLang.value;
-  const curTgt = el.selTgtLang.value;
-  el.selSrcLang.value = curTgt;
-  el.selTgtLang.value = curSrc === "auto" ? "vi" : curSrc;
   syncVoiceOptionsForTargetLang();
   sendConfig();
 });
@@ -550,7 +539,7 @@ el.btnQuick.addEventListener("click", async () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         text,
-        source_lang: el.selSrcLang.value,
+        source_lang: "auto",
         target_lang: el.selTgtLang.value,
         voice: el.selVoice.value,
         pacing_mode: "normal",
@@ -587,7 +576,7 @@ el.btnSummarize?.addEventListener("click", async () => {
           source: r.source_en || "",
           target: r.target_vi || "",
         })),
-        source_lang: el.selSrcLang.value,
+        source_lang: "auto",
         target_lang: el.selTgtLang.value,
       }),
     });

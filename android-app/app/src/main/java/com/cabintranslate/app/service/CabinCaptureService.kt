@@ -219,7 +219,7 @@ class CabinCaptureService : Service() {
                 CabinStateBus.update {
                     it.copy(
                         isConnected = true,
-                        statusText = "🟢 Đang dịch cabin trực tiếp (${config.sourceLang} → ${config.targetLang})",
+                        statusText = "🟢 Đang dịch cabin trực tiếp (→ ${config.targetLang.uppercase()})",
                         warningText = "",
                     )
                 }
@@ -331,36 +331,19 @@ class CabinCaptureService : Service() {
                 CabinStateBus.update { it.copy(isMuted = muted) }
                 muted
             },
-            onQuickSwitchMode = {
+            onCycleTargetLang = {
                 pcmStreamPlayer?.clearQueue()
+                val langs = listOf("vi", "en", "zh", "ja", "ko")
                 val cur = CabinPrefs.load(this)
-                val nextMode = if (cur.mode == "live_e2e") "cascaded" else "live_e2e"
-                val nextVoice = if (nextMode == "live_e2e") "live:clone" else "gtts:auto"
-                val updated = cur.copy(mode = nextMode, voice = nextVoice)
+                val nextIdx = (langs.indexOf(cur.targetLang) + 1) % langs.size
+                val nextTgt = langs[nextIdx]
+                val updated = cur.copy(sourceLang = "auto", targetLang = nextTgt)
                 CabinPrefs.save(this, updated)
                 CabinStateBus.update {
                     it.copy(
-                        activeMode = updated.mode,
-                        lastTargetText = if (nextMode == "live_e2e") {
-                            "🎭 Đã chuyển sang End-to-End Cảm xúc..."
-                        } else {
-                            "⚡ Đã chuyển sang Pipeline 3 tầng..."
-                        },
-                    )
-                }
-                wsClient?.sendConfig(updated)
-            },
-            onQuickSwapLang = {
-                pcmStreamPlayer?.clearQueue()
-                val cur = CabinPrefs.load(this)
-                val newSrc = cur.targetLang
-                val newTgt = if (cur.sourceLang == "auto") "vi" else cur.sourceLang
-                val updated = cur.copy(sourceLang = newSrc, targetLang = newTgt)
-                CabinPrefs.save(this, updated)
-                CabinStateBus.update {
-                    it.copy(
-                        activeSourceLang = updated.sourceLang,
+                        activeSourceLang = "auto",
                         activeTargetLang = updated.targetLang,
+                        lastTargetText = "🌐 Đã đổi ngôn ngữ dịch sang ${nextTgt.uppercase()}...",
                     )
                 }
                 wsClient?.sendConfig(updated)

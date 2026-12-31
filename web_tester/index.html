@@ -11,7 +11,7 @@
     <header class="topbar">
       <div>
         <h1>🎙️ Cabin Translate Studio</h1>
-        <p class="subtitle">Pipeline 3 tầng thời gian thực (Silero VAD → Faster-Whisper GPU → Dịch Cabin → Piper Local / Online TTS + Adaptive Pacing)</p>
+        <p class="subtitle">Dịch cabin trực tiếp thời gian thực — End-to-End Cảm xúc (tự nhận diện 70+ ngôn ngữ) &amp; Pipeline 3 tầng đối chứng</p>
       </div>
       <div class="status-group">
         <span id="badge-conn" class="badge badge-off">Chưa kết nối</span>
@@ -33,23 +33,10 @@
         <button id="btn-export" class="btn btn-ghost">📊 Xuất CSV số liệu</button>
       </div>
 
-      <div class="lang-bar">
+      <div class="lang-bar single-lang">
+        <div class="auto-lang-pill">🌐 Tự động nhận diện 70+ ngôn ngữ video</div>
         <label class="field">
-          <span>Ngôn ngữ đầu vào (Input)</span>
-          <select id="sel-src-lang">
-            <option value="en" selected>🇬🇧 Tiếng Anh (English)</option>
-            <option value="vi">🇻🇳 Tiếng Việt (Vietnamese)</option>
-            <option value="zh">🇨🇳 Tiếng Trung (Chinese)</option>
-            <option value="ja">🇯🇵 Tiếng Nhật (Japanese)</option>
-            <option value="ko">🇰🇷 Tiếng Hàn (Korean)</option>
-            <option value="auto">🌐 Tự động nhận diện (Auto)</option>
-          </select>
-        </label>
-
-        <button id="btn-swap-lang" class="btn btn-ghost btn-swap" title="Đảo chiều ngôn ngữ">⇄</button>
-
-        <label class="field">
-          <span>Ngôn ngữ đầu ra (Output)</span>
+          <span>Dịch video sang</span>
           <select id="sel-tgt-lang">
             <option value="vi" selected>🇻🇳 Tiếng Việt (Vietnamese)</option>
             <option value="en">🇬🇧 Tiếng Anh (English)</option>
@@ -62,24 +49,23 @@
 
       <div class="settings-grid">
         <label class="field">
-          <span>Chế độ kiến trúc (Pipeline Mode)</span>
+          <span>Chế độ kiến trúc</span>
           <select id="sel-mode">
-            <option value="live_e2e">🎭 End-to-End Cảm xúc — Gemini 4 Live Translate (Nhân bản giọng gốc)</option>
-            <option value="cascaded" selected>⚡ Pipeline 3 tầng — Miễn phí (Whisper GPU + Gemini + TTS)</option>
+            <option value="live_e2e" selected>🎭 End-to-End Cảm xúc — Gemini 4 Live Translate (Khuyên dùng)</option>
+            <option value="cascaded">⚡ Pipeline 3 tầng (Dự phòng / So sánh đồ án)</option>
           </select>
         </label>
 
         <label class="field">
-          <span>Giọng đọc đầu ra (TTS)</span>
+          <span>Giọng thuyết minh</span>
           <select id="sel-voice">
-            <option value="live:clone">🎭 Nhân bản giọng &amp; cảm xúc diễn giả gốc (End-to-End)</option>
-            <option value="gtts:auto" selected>⭐ Google TTS — Chuẩn dấu, dễ nghe (~250ms Live)</option>
-            <option value="gemini:Kore">🎙️ Gemini Studio — Nữ truyền cảm (Kore)</option>
-            <option value="gemini:Aoede">🎙️ Gemini Studio — Nữ ấm áp (Aoede)</option>
-            <option value="gemini:Puck">🎙️ Gemini Studio — Nam trẻ trung (Puck)</option>
-            <option value="gemini:Charon">🎙️ Gemini Studio — Nam trầm phát thanh viên (Charon)</option>
-            <option value="piper:vais1000" data-vi-only="true">⚡ Piper Offline — Nữ Việt (~60ms, không cần mạng)</option>
-            <option value="piper:vivos:8" data-vi-only="true">⚡ Piper Offline — Nam Trầm (~40ms, không cần mạng)</option>
+            <option value="live:clone" selected>🎭 Nhân bản giọng &amp; cảm xúc diễn giả gốc (End-to-End)</option>
+            <option value="gemini:Aoede">🎙️ Nữ ấm áp — Ổn định 1 giọng (Aoede)</option>
+            <option value="gemini:Kore">🎙️ Nữ truyền cảm — Ổn định 1 giọng (Kore)</option>
+            <option value="gemini:Puck">🎙️ Nam trẻ trung — Ổn định 1 giọng (Puck)</option>
+            <option value="gemini:Charon">🎙️ Nam trầm — Ổn định 1 giọng (Charon)</option>
+            <option value="gtts:auto">⭐ Google TTS — Chuẩn dấu (chế độ 3 tầng)</option>
+            <option value="piper:vais1000" data-vi-only="true">⚡ Piper Offline — Nữ Việt (local 3 tầng)</option>
           </select>
         </label>
 

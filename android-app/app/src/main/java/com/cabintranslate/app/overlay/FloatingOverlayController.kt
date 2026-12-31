@@ -25,16 +25,15 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
- * Draggable Floating Overlay HUD shown over Chrome / YouTube / Coursera / any video app.
- * Supports Light/Dark DayNight theme matching, 1-tap Quick Switch (E2E <-> 3-stage, EN <-> VI),
- * Pause/Resume, Mute, Collapse, and optional Telemetry.
+ * Compact Draggable Floating Overlay HUD shown over Chrome / YouTube / Coursera / any video app.
+ * Supports Light/Dark DayNight theme matching, 1-tap Target Language cycle,
+ * Pause/Resume, Mute, Collapse, Hide, Stop, and optional Telemetry.
  */
 class FloatingOverlayController(
     private val context: Context,
     private val onTogglePause: () -> Boolean,
     private val onToggleMute: () -> Boolean,
-    private val onQuickSwitchMode: () -> Unit,
-    private val onQuickSwapLang: () -> Unit,
+    private val onCycleTargetLang: () -> Unit,
     private val onHideRequested: () -> Unit,
     private val onStopRequested: () -> Unit,
 ) {
@@ -88,18 +87,16 @@ class FloatingOverlayController(
         }
 
         val header = view.findViewById<LinearLayout>(R.id.overlayHeader)
-        val quickRow = view.findViewById<LinearLayout>(R.id.overlayQuickRow)
         val body = view.findViewById<LinearLayout>(R.id.overlayBody)
         val tvStatus = view.findViewById<TextView>(R.id.tvOverlayStatus)
         val tvTarget = view.findViewById<TextView>(R.id.tvOverlayTarget)
         val tvMeta = view.findViewById<TextView>(R.id.tvOverlayMeta)
+        val btnCycleLang = view.findViewById<TextView>(R.id.btnOverlayCycleLang)
         val btnPause = view.findViewById<TextView>(R.id.btnOverlayPause)
         val btnMute = view.findViewById<TextView>(R.id.btnOverlayMute)
         val btnCollapse = view.findViewById<TextView>(R.id.btnOverlayCollapse)
         val btnHide = view.findViewById<TextView>(R.id.btnOverlayHide)
         val btnStop = view.findViewById<TextView>(R.id.btnOverlayStop)
-        val btnSwitchMode = view.findViewById<TextView>(R.id.btnOverlaySwitchMode)
-        val btnSwapLang = view.findViewById<TextView>(R.id.btnOverlaySwapLang)
 
         var initialX = 0
         var initialY = 0
@@ -139,28 +136,22 @@ class FloatingOverlayController(
 
         // Restore collapse state (e.g., after refreshTheme or re-show)
         val initialVis = if (isCollapsed) View.GONE else View.VISIBLE
-        quickRow.visibility = initialVis
         body.visibility = initialVis
         btnCollapse.text = if (isCollapsed) "+" else "—"
 
         btnCollapse.setOnClickListener {
             isCollapsed = !isCollapsed
             val vis = if (isCollapsed) View.GONE else View.VISIBLE
-            quickRow.visibility = vis
             body.visibility = vis
             btnCollapse.text = if (isCollapsed) "+" else "—"
         }
 
+        btnCycleLang.setOnClickListener {
+            onCycleTargetLang()
+        }
+
         btnHide.setOnClickListener {
             onHideRequested()
-        }
-
-        btnSwitchMode.setOnClickListener {
-            onQuickSwitchMode()
-        }
-
-        btnSwapLang.setOnClickListener {
-            onQuickSwapLang()
         }
 
         btnStop.setOnClickListener {
@@ -181,27 +172,20 @@ class FloatingOverlayController(
                     else -> "🟡"
                 }
                 val nextStatus = if (st.isPaused) {
-                    "$dot Tạm dừng (chạm ▶)"
+                    "$dot Tạm dừng"
                 } else {
-                    "$dot Cabin Translate"
+                    "$dot Cabin"
                 }
                 if (tvStatus.text != nextStatus) tvStatus.text = nextStatus
+
+                val nextLang = "→ ${st.activeTargetLang.uppercase(Locale.US)}"
+                if (btnCycleLang.text != nextLang) btnCycleLang.text = nextLang
 
                 val nextPause = if (st.isPaused) "▶" else "⏸"
                 if (btnPause.text != nextPause) btnPause.text = nextPause
 
                 val nextMute = if (st.isMuted) "🔇" else "🔊"
                 if (btnMute.text != nextMute) btnMute.text = nextMute
-
-                val nextMode = if (st.activeMode == "live_e2e") {
-                    "🎭 E2E Cảm xúc ⇄"
-                } else {
-                    "⚡ 3 tầng Free ⇄"
-                }
-                if (btnSwitchMode.text != nextMode) btnSwitchMode.text = nextMode
-
-                val nextLang = "${st.activeSourceLang.uppercase(Locale.US)} ⇄ ${st.activeTargetLang.uppercase(Locale.US)}"
-                if (btnSwapLang.text != nextLang) btnSwapLang.text = nextLang
 
                 val nextTarget = when {
                     st.isPaused -> "Đang tạm dừng — chạm ▶ để dịch tiếp."

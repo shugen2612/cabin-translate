@@ -16,8 +16,8 @@ const val DEFAULT_CLOUD_SERVER = "https://cabin-translate-backend.onrender.com"
 
 data class CabinConfig(
     val serverHost: String = DEFAULT_CLOUD_SERVER,
-    val mode: String = "live_e2e", // "live_e2e" (Gemini 4 Live Translate expressive) | "cascaded" (3-stage free)
-    val sourceLang: String = "en",
+    val mode: String = "live_e2e", // "live_e2e" (Gemini 4 Live Translate expressive) | "cascaded" (3-stage fallback)
+    val sourceLang: String = "auto",
     val targetLang: String = "vi",
     val domain: String = "general",
     val voice: String = "live:clone",
@@ -105,7 +105,7 @@ data class CabinUiState(
     val isMuted: Boolean = false,
     val isOverlayVisible: Boolean = false,
     val activeMode: String = "live_e2e",
-    val activeSourceLang: String = "en",
+    val activeSourceLang: String = "auto",
     val activeTargetLang: String = "vi",
     val statusText: String = "Sẵn sàng dịch video trực tiếp.",
     val warningText: String = "",
@@ -145,7 +145,7 @@ object CabinPrefs {
             // Always connect to the built-in 24/7 Cloud Backend (zero user configuration required)
             serverHost = DEFAULT_CLOUD_SERVER,
             mode = sp.getString("mode", "live_e2e") ?: "live_e2e",
-            sourceLang = sp.getString("sourceLang", "en") ?: "en",
+            sourceLang = "auto",
             targetLang = sp.getString("targetLang", "vi") ?: "vi",
             domain = sp.getString("domain", "general") ?: "general",
             voice = sp.getString("voice", "live:clone") ?: "live:clone",
