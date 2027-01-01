@@ -68,6 +68,8 @@ let directOutBuf = [];
 let directFlushTimer = null;
 let speechOnsetTs = 0;
 let firstAudioLatencyMs = 0;
+let activeBackendBase = DEFAULT_BACKEND;
+let goAwayHandoffInFlight = false;
 
 function arrayBufferToBase64(buffer) {
   const bytes = new Uint8Array(buffer);
@@ -181,7 +183,7 @@ function flushDirectTranscript() {
   firstAudioLatencyMs = 0;
 }
 
-async function openDirectEdgeWebSocket(backendBase, config) {
+async function openDirectEdgeWebSocket(backendBase, config, onGoAway = null) {
   const userKey = (config.userApiKey || "").trim();
   let wsUrl;
   let setupMessage;
@@ -210,6 +212,7 @@ async function openDirectEdgeWebSocket(backendBase, config) {
 
   return await new Promise((resolve, reject) => {
     const socket = new WebSocket(wsUrl);
+    socket.__handedOff = false;
     let settled = false;
 
     const timer = setTimeout(() => {
@@ -235,6 +238,15 @@ async function openDirectEdgeWebSocket(backendBase, config) {
         resolve(socket);
         return;
       }
+
+      if (data.goAway) {
+        if (!socket.__handedOff && typeof onGoAway === "function") {
+          onGoAway(socket);
+        }
+        return;
+      }
+
+      if (socket.__handedOff) return;
 
       const sc = data.serverContent;
       if (!sc) return;
@@ -280,11 +292,36 @@ async function openDirectEdgeWebSocket(backendBase, config) {
         settled = true;
         clearTimeout(timer);
         reject(new Error("Direct Edge WebSocket closed before setup"));
-      } else if (ws === socket) {
+      } else if (!socket.__handedOff && ws === socket) {
         stopEverything("Kết nối Google Edge đã đóng.");
       }
     };
   });
+}
+
+async function handleExtensionGoAway(oldSocket) {
+  if (goAwayHandoffInFlight || ws !== oldSocket || !mediaStream) return;
+  goAwayHandoffInFlight = true;
+  flushDirectTranscript();
+  try {
+    const nextSocket = await openDirectEdgeWebSocket(
+      activeBackendBase,
+      activeConfig,
+      (s) => handleExtensionGoAway(s),
+    );
+    if (ws === oldSocket && mediaStream) {
+      oldSocket.__handedOff = true;
+      ws = nextSocket;
+      try { oldSocket.close(1000, "GoAway handoff"); } catch {}
+    } else {
+      nextSocket.__handedOff = true;
+      try { nextSocket.close(); } catch {}
+    }
+  } catch (err) {
+    console.warn("Extension GoAway handoff failed:", err.message);
+  } finally {
+    goAwayHandoffInFlight = false;
+  }
 }
 
 function openRelayWebSocket(backendBase, config) {
@@ -339,6 +376,8 @@ async function startCapture(streamId, config) {
   stopEverything();
   activeConfig = config || {};
   const backendBase = (activeConfig.backendUrl || DEFAULT_BACKEND).replace(/\/+$/, "");
+  activeBackendBase = backendBase;
+  goAwayHandoffInFlight = false;
 
   mediaStream = await navigator.mediaDevices.getUserMedia({
     audio: {
@@ -355,7 +394,7 @@ async function startCapture(streamId, config) {
   const hasUserKey = Boolean((activeConfig.userApiKey || "").trim());
   if (hasUserKey) {
     try {
-      ws = await openDirectEdgeWebSocket(backendBase, activeConfig);
+      ws = await openDirectEdgeWebSocket(backendBase, activeConfig, (s) => handleExtensionGoAway(s));
       directMode = true;
       chrome.runtime.sendMessage({
         type: "OFFSCREEN_STATUS",
@@ -368,7 +407,7 @@ async function startCapture(streamId, config) {
     }
   } else if (activeConfig.directEdge !== false) {
     try {
-      ws = await openDirectEdgeWebSocket(backendBase, activeConfig);
+      ws = await openDirectEdgeWebSocket(backendBase, activeConfig, (s) => handleExtensionGoAway(s));
       directMode = true;
       chrome.runtime.sendMessage({
         type: "OFFSCREEN_STATUS",
@@ -398,17 +437,10 @@ async function startCapture(streamId, config) {
   captureCtx = new AudioContext();
   await captureCtx.resume().catch(() => {});
   sourceNode = captureCtx.createMediaStreamSource(mediaStream);
-  scriptNode = captureCtx.createScriptProcessor(4096, 1, 1);
 
-  scriptNode.onaudioprocess = (event) => {
+  const sendPcmChunk = (pcmBuf, rms) => {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    const input = event.inputBuffer.getChannelData(0);
-    let sum = 0;
-    for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
-    const rms = Math.sqrt(sum / input.length);
     if (rms > 0.01 && !speechOnsetTs) speechOnsetTs = performance.now();
-
-    const pcmBuf = downsampleToPcm16(input, captureCtx.sampleRate);
     if (directMode) {
       ws.send(JSON.stringify({
         realtimeInput: {
@@ -422,6 +454,36 @@ async function startCapture(streamId, config) {
       ws.send(pcmBuf);
     }
   };
+
+  if (captureCtx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
+    try {
+      await captureCtx.audioWorklet.addModule(chrome.runtime.getURL("pcm-worklet.js"));
+      scriptNode = new AudioWorkletNode(captureCtx, "cabin-pcm-processor", {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        channelCount: 2,
+      });
+      scriptNode.port.onmessage = (e) => {
+        if (e.data && e.data.pcm) sendPcmChunk(e.data.pcm, e.data.rms || 0);
+      };
+    } catch (err) {
+      console.warn("Extension AudioWorklet fallback to ScriptProcessor:", err.message);
+      scriptNode = null;
+    }
+  }
+
+  if (!scriptNode) {
+    scriptNode = captureCtx.createScriptProcessor(4096, 1, 1);
+    scriptNode.onaudioprocess = (event) => {
+      const input = event.inputBuffer.getChannelData(0);
+      let sum = 0;
+      for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
+      const rms = Math.sqrt(sum / input.length);
+      sendPcmChunk(downsampleToPcm16(input, captureCtx.sampleRate), rms);
+    };
+  }
+
+  if (!captureCtx || !sourceNode) return;
 
   // Branch A: 100% full volume signal -> AI processor
   muteGainNode = captureCtx.createGain();
@@ -444,6 +506,7 @@ async function startCapture(streamId, config) {
 }
 
 function stopEverything(statusText = "") {
+  goAwayHandoffInFlight = false;
   if (duckTimer) { clearInterval(duckTimer); duckTimer = null; }
   if (directFlushTimer) { clearTimeout(directFlushTimer); directFlushTimer = null; }
   directInBuf = [];
@@ -451,7 +514,11 @@ function stopEverything(statusText = "") {
   speechOnsetTs = 0;
   firstAudioLatencyMs = 0;
 
-  if (scriptNode) { try { scriptNode.disconnect(); } catch {} scriptNode = null; }
+  if (scriptNode) {
+    try { if (scriptNode.port) scriptNode.port.onmessage = null; } catch {}
+    try { scriptNode.disconnect(); } catch {}
+    scriptNode = null;
+  }
   if (sourceNode) { try { sourceNode.disconnect(); } catch {} sourceNode = null; }
   if (muteGainNode) { try { muteGainNode.disconnect(); } catch {} muteGainNode = null; }
   if (duckGainNode) { try { duckGainNode.disconnect(); } catch {} duckGainNode = null; }

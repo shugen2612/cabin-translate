@@ -19,6 +19,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -132,6 +133,11 @@ class DirectGeminiLiveClient(
     @Volatile
     private var isClosedByUser = false
 
+    @Volatile
+    private var lastConfig: CabinConfig? = null
+
+    private val goAwayInFlight = AtomicBoolean(false)
+
     private var activeTargetLang = "vi"
     private var activeVoiceLabel = "live:clone"
     private var segmentCounter = 0
@@ -152,22 +158,29 @@ class DirectGeminiLiveClient(
         disconnect()
         isClosedByUser = false
         isSetupComplete = false
+        goAwayInFlight.set(false)
+        lastConfig = config
         activeTargetLang = config.targetLang
         agcRms = 0.06
         prevGain = 1.0
         speechOnsetMs = 0L
         firstAudioLatencyMs = 0.0
 
+        openSocketInternal(config, isHandoff = false)
+    }
+
+    private fun openSocketInternal(config: CabinConfig, isHandoff: Boolean) {
         executor.execute {
             val isByok = config.hasUserApiKey
             try {
                 val wsReq: Request
                 val setupMsg: String
+                val nextVoiceLabel: String
                 if (isByok) {
                     val (localSetup, vLabel) = buildLocalSetupMessage(config)
                     setupMsg = localSetup
-                    activeVoiceLabel = vLabel
-                    Log.i(TAG, "Opening BYOK Direct Google WebSocket (target=$activeTargetLang, voice=$activeVoiceLabel)")
+                    nextVoiceLabel = vLabel
+                    Log.i(TAG, "Opening BYOK Direct Google WebSocket (handoff=$isHandoff, target=$activeTargetLang, voice=$nextVoiceLabel)")
                     wsReq = Request.Builder()
                         .url(BYOK_WS_URL)
                         .addHeader("x-goog-api-key", config.userApiKey.trim())
@@ -192,63 +205,98 @@ class DirectGeminiLiveClient(
                         JSONObject(bodyStr)
                     }
 
-                    if (isClosedByUser) return@execute
+                    if (isClosedByUser) {
+                        goAwayInFlight.set(false)
+                        return@execute
+                    }
 
                     val wsUrl = tokenJson.getString("ws_url")
                     setupMsg = tokenJson.getJSONObject("setup_message").toString()
-                    activeVoiceLabel = tokenJson.optString("voice_used", "live:clone")
-                    Log.i(TAG, "Opening Direct-to-Edge WebSocket (target=$activeTargetLang, voice=$activeVoiceLabel)")
+                    nextVoiceLabel = tokenJson.optString("voice_used", "live:clone")
+                    Log.i(TAG, "Opening Direct-to-Edge WebSocket (handoff=$isHandoff, target=$activeTargetLang, voice=$nextVoiceLabel)")
                     wsReq = Request.Builder().url(wsUrl).build()
                 }
 
                 var setupSettled = false
+                var candidateWs: WebSocket? = null
                 val setupTimeout = Runnable {
                     if (!setupSettled && !isClosedByUser) {
                         setupSettled = true
-                        disconnectInternal()
-                        if (isByok) {
-                            onDisconnected("API Key cá nhân kết nối quá thời gian. Kiểm tra mạng hoặc khóa trong Cài đặt.")
+                        try { candidateWs?.close(1000, "Setup timeout") } catch (_: Exception) {}
+                        if (isHandoff) {
+                            goAwayInFlight.set(false)
+                            Log.w(TAG, "GoAway handoff timed out; keeping current socket active.")
                         } else {
-                            onFallbackToRelay("Direct Edge setup timeout")
+                            disconnectInternal()
+                            if (isByok) {
+                                onDisconnected("API Key cá nhân kết nối quá thời gian. Kiểm tra mạng hoặc khóa trong Cài đặt.")
+                            } else {
+                                onFallbackToRelay("Direct Edge setup timeout")
+                            }
                         }
                     }
                 }
                 mainHandler.postDelayed(setupTimeout, 8000L)
 
-                webSocket = client.newWebSocket(wsReq, object : WebSocketListener() {
+                candidateWs = client.newWebSocket(wsReq, object : WebSocketListener() {
                     override fun onOpen(ws: WebSocket, response: Response) {
                         ws.send(setupMsg)
                     }
 
                     override fun onMessage(ws: WebSocket, text: String) {
-                        handleMessage(text, onSetupReady = {
+                        handleMessage(ws, text, onSetupReady = {
                             if (!setupSettled) {
                                 setupSettled = true
                                 mainHandler.removeCallbacks(setupTimeout)
+                                activeVoiceLabel = nextVoiceLabel
+                                val previous = webSocket
+                                webSocket = ws
                                 isSetupComplete = true
-                                onConnected(activeVoiceLabel)
+                                if (isHandoff) {
+                                    goAwayInFlight.set(false)
+                                    Log.i(TAG, "GoAway seamless handoff complete — swapped to fresh session.")
+                                    if (previous != null && previous !== ws) {
+                                        try { previous.close(1000, "GoAway handoff") } catch (_: Exception) {}
+                                    }
+                                } else {
+                                    onConnected(activeVoiceLabel)
+                                }
                             }
                         })
                     }
 
                     override fun onMessage(ws: WebSocket, bytes: ByteString) {
-                        handleMessage(bytes.utf8(), onSetupReady = {
+                        handleMessage(ws, bytes.utf8(), onSetupReady = {
                             if (!setupSettled) {
                                 setupSettled = true
                                 mainHandler.removeCallbacks(setupTimeout)
+                                activeVoiceLabel = nextVoiceLabel
+                                val previous = webSocket
+                                webSocket = ws
                                 isSetupComplete = true
-                                onConnected(activeVoiceLabel)
+                                if (isHandoff) {
+                                    goAwayInFlight.set(false)
+                                    Log.i(TAG, "GoAway seamless handoff complete — swapped to fresh session.")
+                                    if (previous != null && previous !== ws) {
+                                        try { previous.close(1000, "GoAway handoff") } catch (_: Exception) {}
+                                    }
+                                } else {
+                                    onConnected(activeVoiceLabel)
+                                }
                             }
                         })
                     }
 
                     override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
                         mainHandler.removeCallbacks(setupTimeout)
-                        isSetupComplete = false
                         if (isClosedByUser) return
                         if (!setupSettled) {
                             setupSettled = true
-                            if (isByok) {
+                            if (isHandoff) {
+                                goAwayInFlight.set(false)
+                                Log.w(TAG, "GoAway handoff failed before setup: ${t.message}")
+                            } else if (isByok) {
+                                isSetupComplete = false
                                 val code = response?.code ?: 0
                                 val msg = if (code == 400 || code == 401 || code == 403) {
                                     "API Key cá nhân không hợp lệ hoặc bị hạn chế ($code). Kiểm tra lại trong Cài đặt."
@@ -257,33 +305,46 @@ class DirectGeminiLiveClient(
                                 }
                                 onDisconnected(msg)
                             } else {
+                                isSetupComplete = false
                                 Log.w(TAG, "Direct Edge failed before setup (${t.message}), falling back to Relay.")
                                 onFallbackToRelay(t.message ?: "Direct Edge failure")
                             }
-                        } else {
+                        } else if (ws === webSocket) {
+                            isSetupComplete = false
                             onDisconnected("Mất kết nối Google: ${t.message ?: "network"}")
                         }
                     }
 
                     override fun onClosed(ws: WebSocket, code: Int, reason: String) {
                         mainHandler.removeCallbacks(setupTimeout)
-                        isSetupComplete = false
                         if (isClosedByUser) return
                         if (!setupSettled) {
                             setupSettled = true
-                            if (isByok) {
+                            if (isHandoff) {
+                                goAwayInFlight.set(false)
+                                Log.w(TAG, "GoAway handoff closed before setup ($code)")
+                            } else if (isByok) {
+                                isSetupComplete = false
                                 onDisconnected("API Key cá nhân bị từ chối hoặc hết hạn mức ($code). Kiểm tra lại trong Cài đặt.")
                             } else {
+                                isSetupComplete = false
                                 onFallbackToRelay("Closed ($code)")
                             }
-                        } else {
+                        } else if (ws === webSocket) {
+                            isSetupComplete = false
                             onDisconnected("Đã đóng kết nối Google ($code)")
                         }
                     }
                 })
+                if (!isHandoff) {
+                    webSocket = candidateWs
+                }
             } catch (e: Exception) {
                 if (!isClosedByUser) {
-                    if (isByok) {
+                    if (isHandoff) {
+                        goAwayInFlight.set(false)
+                        Log.w(TAG, "GoAway handoff exception: ${e.message}")
+                    } else if (isByok) {
                         onDisconnected("Lỗi kết nối bằng API Key cá nhân: ${e.message ?: "network"}")
                     } else {
                         Log.w(TAG, "Ephemeral token unavailable (${e.message}), using Relay fallback.")
@@ -294,7 +355,7 @@ class DirectGeminiLiveClient(
         }
     }
 
-    private fun handleMessage(rawText: String, onSetupReady: () -> Unit) {
+    private fun handleMessage(ws: WebSocket, rawText: String, onSetupReady: () -> Unit) {
         try {
             val json = JSONObject(rawText)
             if (json.has("setupComplete")) {
@@ -303,9 +364,16 @@ class DirectGeminiLiveClient(
             }
 
             if (json.has("goAway")) {
-                Log.i(TAG, "Received GoAway from Google Edge")
+                Log.i(TAG, "Received GoAway from Google Edge — initiating zero-gap session handoff.")
+                if (ws === webSocket && !isClosedByUser && goAwayInFlight.compareAndSet(false, true)) {
+                    emitTranscriptNow()
+                    lastConfig?.let { openSocketInternal(it, isHandoff = true) }
+                        ?: goAwayInFlight.set(false)
+                }
                 return
             }
+
+            if (ws !== webSocket) return
 
             val sc = json.optJSONObject("serverContent") ?: return
 

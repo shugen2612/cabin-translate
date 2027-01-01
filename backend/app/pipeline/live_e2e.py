@@ -410,7 +410,9 @@ class GeminiLiveTranslateSession:
                         break
 
                     if getattr(response, "go_away", None):
-                        logger.info("Received Gemini Live GoAway — triggering seamless reconnect.")
+                        logger.info("Received Gemini Live GoAway — flushing and triggering seamless reconnect.")
+                        await flush_pcm_batch()
+                        await emit_transcript_now()
                         self._reconnect_event.set()
                         break
 

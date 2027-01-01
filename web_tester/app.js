@@ -576,7 +576,7 @@ function flushDirectTranscript() {
   directFirstAudioMs = 0;
 }
 
-async function openDirectEdgeSocket(targetLang, voice, speakerMode, glossary, onAudio, onTranscript, onClosed) {
+async function openDirectEdgeSocket(targetLang, voice, speakerMode, glossary, onAudio, onTranscript, onClosed, onGoAway = null) {
   const userKey = getUserApiKey();
   let wsUrl;
   let setupMessage;
@@ -603,6 +603,7 @@ async function openDirectEdgeSocket(targetLang, voice, speakerMode, glossary, on
 
   return await new Promise((resolve, reject) => {
     const socket = new WebSocket(wsUrl);
+    socket.__handedOff = false;
     let settled = false;
     const timer = setTimeout(() => {
       if (!settled) {
@@ -627,6 +628,15 @@ async function openDirectEdgeSocket(targetLang, voice, speakerMode, glossary, on
         resolve(socket);
         return;
       }
+
+      if (data.goAway) {
+        if (!socket.__handedOff && typeof onGoAway === "function") {
+          onGoAway(socket);
+        }
+        return;
+      }
+
+      if (socket.__handedOff) return;
 
       const sc = data.serverContent;
       if (!sc) return;
@@ -660,11 +670,62 @@ async function openDirectEdgeSocket(targetLang, voice, speakerMode, glossary, on
         settled = true;
         clearTimeout(timer);
         reject(new Error("Direct Edge closed before setup"));
-      } else {
+      } else if (!socket.__handedOff) {
         onClosed();
       }
     };
   });
+}
+
+let goAwayHandoffInFlight = false;
+
+async function handleMainGoAway(oldSocket) {
+  if (goAwayHandoffInFlight || ws !== oldSocket || !activeCaptureMode) return;
+  goAwayHandoffInFlight = true;
+  flushDirectTranscript();
+  try {
+    const { voice, speakerMode } = resolveVoiceAndSpeaker();
+    const nextSocket = await openDirectEdgeSocket(
+      el.selTgtLang.value,
+      voice,
+      speakerMode,
+      (el.txtGlossary?.value || "").trim(),
+      (pcmB64) => {
+        if (!directFirstAudioMs && directSpeechOnsetTs) {
+          directFirstAudioMs = Math.min(8000, Math.round(performance.now() - directSpeechOnsetTs));
+        }
+        enqueueLivePcmChunk(pcmB64, 24000, directFirstAudioMs || 0);
+      },
+      (kind, text, done) => {
+        if (kind === "in") directInBuf.push(text);
+        else if (kind === "out") {
+          directOutBuf.push(text);
+          const cur = directOutBuf.join("").trim();
+          if (/[.!?。！？]$/.test(cur) && cur.length >= 12) flushDirectTranscript();
+          else {
+            if (directFlushTimer) clearTimeout(directFlushTimer);
+            directFlushTimer = setTimeout(flushDirectTranscript, 900);
+          }
+        } else if (done) {
+          flushDirectTranscript();
+        }
+      },
+      () => stopCapture(),
+      (s) => handleMainGoAway(s),
+    );
+    if (ws === oldSocket && activeCaptureMode) {
+      oldSocket.__handedOff = true;
+      ws = nextSocket;
+      try { oldSocket.close(1000, "GoAway handoff"); } catch {}
+    } else {
+      nextSocket.__handedOff = true;
+      try { nextSocket.close(); } catch {}
+    }
+  } catch (err) {
+    console.warn("GoAway seamless handoff failed:", err.message);
+  } finally {
+    goAwayHandoffInFlight = false;
+  }
 }
 
 function setRunningUi(running, statusLabel) {
@@ -678,35 +739,61 @@ function setRunningUi(running, statusLabel) {
   el.badgeConn.className = running ? "status-pill badge-on" : "status-pill badge-off";
 }
 
-function startAudioPipeline(mode) {
-  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  audioCtx.resume().catch(() => {});
-  sourceNode = audioCtx.createMediaStreamSource(mediaStream);
-  scriptNode = audioCtx.createScriptProcessor(4096, 1, 1);
-  scriptNode.onaudioprocess = (event) => {
+function dispatchCapturedPcm(pcm16Buffer, rms) {
+  el.vuBar.style.width = `${Math.min(100, Math.round(rms * 450))}%`;
+  if (rms > 0.01 && !directSpeechOnsetTs) directSpeechOnsetTs = performance.now();
+
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    if (directEdgeActive) {
+      ws.send(JSON.stringify({
+        realtimeInput: {
+          audio: {
+            mimeType: "audio/pcm;rate=16000",
+            data: arrayBufferToBase64(pcm16Buffer),
+          },
+        },
+      }));
+    } else {
+      ws.send(pcm16Buffer);
+    }
+  }
+}
+
+async function createPcmCaptureNode(ctx, onChunk) {
+  if (ctx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
+    try {
+      await ctx.audioWorklet.addModule("/static/pcm-worklet.js");
+      const worklet = new AudioWorkletNode(ctx, "cabin-pcm-processor", {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        channelCount: 2,
+      });
+      worklet.port.onmessage = (e) => {
+        if (e.data && e.data.pcm) onChunk(e.data.pcm, e.data.rms || 0);
+      };
+      return worklet;
+    } catch (err) {
+      console.warn("AudioWorklet unavailable, using ScriptProcessor fallback:", err.message);
+    }
+  }
+  const proc = ctx.createScriptProcessor(4096, 1, 1);
+  proc.onaudioprocess = (event) => {
     const input = event.inputBuffer.getChannelData(0);
     let sum = 0;
     for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
     const rms = Math.sqrt(sum / input.length);
-    el.vuBar.style.width = `${Math.min(100, Math.round(rms * 450))}%`;
-    if (rms > 0.01 && !directSpeechOnsetTs) directSpeechOnsetTs = performance.now();
-
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      const pcm16 = downsampleToPcm16(input, audioCtx.sampleRate);
-      if (directEdgeActive) {
-        ws.send(JSON.stringify({
-          realtimeInput: {
-            audio: {
-              mimeType: "audio/pcm;rate=16000",
-              data: arrayBufferToBase64(pcm16),
-            },
-          },
-        }));
-      } else {
-        ws.send(pcm16);
-      }
-    }
+    onChunk(downsampleToPcm16(input, ctx.sampleRate), rms);
   };
+  return proc;
+}
+
+async function startAudioPipeline(mode) {
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  await audioCtx.resume().catch(() => {});
+  sourceNode = audioCtx.createMediaStreamSource(mediaStream);
+  scriptNode = await createPcmCaptureNode(audioCtx, dispatchCapturedPcm);
+  if (!audioCtx || !sourceNode) return; // stopped while worklet was loading
+
   muteGainNode = audioCtx.createGain();
   muteGainNode.gain.value = 0;
   sourceNode.connect(scriptNode);
@@ -784,11 +871,12 @@ async function startCapture(mode) {
           }
         },
         () => stopCapture(),
+        (s) => handleMainGoAway(s),
       );
       directEdgeActive = true;
       setRunningUi(true, mode === "tab" ? "Đang dịch Tab" : "Đang dịch Micro");
       el.badgeMt.textContent = hasUserKey ? "MT: Key cá nhân (Google)" : "MT: Google Edge";
-      startAudioPipeline(mode);
+      await startAudioPipeline(mode);
       return;
     } catch (err) {
       if (hasUserKey) {
@@ -834,12 +922,17 @@ async function startCapture(mode) {
 }
 
 function stopCapture() {
+  goAwayHandoffInFlight = false;
   if (directFlushTimer) { clearTimeout(directFlushTimer); directFlushTimer = null; }
   directInBuf = [];
   directOutBuf = [];
   directSpeechOnsetTs = 0;
   directFirstAudioMs = 0;
-  if (scriptNode) { scriptNode.disconnect(); scriptNode = null; }
+  if (scriptNode) {
+    try { if (scriptNode.port) scriptNode.port.onmessage = null; } catch {}
+    try { scriptNode.disconnect(); } catch {}
+    scriptNode = null;
+  }
   if (sourceNode) { sourceNode.disconnect(); sourceNode = null; }
   if (muteGainNode) { muteGainNode.disconnect(); muteGainNode = null; }
   if (duckGainNode) { duckGainNode.disconnect(); duckGainNode = null; }
@@ -967,14 +1060,12 @@ async function toggleReverseMic() {
     return;
   }
 
-  const startRevAudio = () => {
+  const startRevAudio = async () => {
     revCtx = new (window.AudioContext || window.webkitAudioContext)();
-    revCtx.resume().catch(() => {});
+    await revCtx.resume().catch(() => {});
     revSource = revCtx.createMediaStreamSource(revStream);
-    revScript = revCtx.createScriptProcessor(4096, 1, 1);
-    revScript.onaudioprocess = (ev) => {
+    revScript = await createPcmCaptureNode(revCtx, (pcm) => {
       if (!revWs || revWs.readyState !== WebSocket.OPEN) return;
-      const pcm = downsampleToPcm16(ev.inputBuffer.getChannelData(0), revCtx.sampleRate);
       if (revDirectEdge) {
         revWs.send(JSON.stringify({
           realtimeInput: { audio: { mimeType: "audio/pcm;rate=16000", data: arrayBufferToBase64(pcm) } },
@@ -982,7 +1073,8 @@ async function toggleReverseMic() {
       } else {
         revWs.send(pcm);
       }
-    };
+    });
+    if (!revCtx || !revSource) return;
     revMute = revCtx.createGain();
     revMute.gain.value = 0;
     revSource.connect(revScript);
