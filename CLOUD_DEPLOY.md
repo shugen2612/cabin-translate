@@ -31,12 +31,12 @@ git push -u origin main
 3. Ở mục **Environment Variables**, dán giá trị thật cho biến **`GEMINI_API_KEY`**.
 4. Nhấn **Create Web Service** → đợi ~2 phút build xong, bạn sẽ nhận được đường link HTTPS thật dạng:
    ```
-   https://cabin-translate-backend.onrender.com
+   https://cabin-translate.onrender.com
    ```
-5. Kiểm tra nhanh bằng cách mở `https://cabin-translate-backend.onrender.com/health` trên trình duyệt → thấy `"status": "ok"` là thành công!
+5. Kiểm tra nhanh bằng cách mở `https://cabin-translate.onrender.com/health` trên trình duyệt → thấy `"status": "ok"` là thành công!
 6. **Mẹo giữ thức 24/24 trên gói Free của Render:**
    - Gói Free của Render sẽ tự ngủ sau 15 phút không có truy cập.
-   - Đăng ký tài khoản miễn phí tại [https://uptimerobot.com](https://uptimerobot.com) → tạo 1 **HTTP Monitor** trỏ tới `https://cabin-translate-backend.onrender.com/health` với chu kỳ **5 phút/lần** → server luôn thức 24/24 (hoặc nâng gói Starter \$7/tháng của Render / Railway \$5/tháng để chạy 24/7 chính thức).
+   - Đăng ký tài khoản miễn phí tại [https://uptimerobot.com](https://uptimerobot.com) → tạo 1 **HTTP Monitor** trỏ tới `https://cabin-translate.onrender.com/health` với chu kỳ **5 phút/lần** → server luôn thức 24/24 (hoặc nâng gói Starter \$7/tháng của Render / Railway \$5/tháng để chạy 24/7 chính thức).
 
 ### 🏆 Cách 2: Hugging Face Spaces (Miễn phí 16GB RAM, không cần thẻ tín dụng, 48h mới ngủ)
 1. Vào [https://huggingface.co/new-space](https://huggingface.co/new-space) → đặt tên `cabin-translate` → chọn **Space SDK = Docker (Blank)** → **Free CPU Basic (2 vCPU, 16 GB RAM)** → **Create Space**.
@@ -59,7 +59,7 @@ git push -u origin main
 1. Mở app **Cabin Translate** trên điện thoại Android.
 2. Nhấn biểu tượng **`⚙️` (Cài đặt nâng cao)** ở góc phải trên cùng.
 3. Dán link Cloud vừa tạo vào ô **Địa chỉ máy chủ xử lý**, ví dụ:
-   - `https://cabin-translate-backend.onrender.com`
+   - `https://cabin-translate.onrender.com`
    - hoặc `https://<ten-hf>-cabin-translate.hf.space`
    *(App đã lập trình sẵn tự chuyển `https://` → `wss://` bảo mật cho WebSocket!)*
 4. Bấm **Kiểm tra kết nối** → hiện **`✅ OK (cloud-api)`** → bấm **Lưu**.

@@ -11,7 +11,7 @@
     "scripting"
   ],
   "host_permissions": [
-    "https://cabin-translate-backend.onrender.com/*",
+    "https://cabin-translate.onrender.com/*",
     "https://generativelanguage.googleapis.com/*"
   ],
   "background": {

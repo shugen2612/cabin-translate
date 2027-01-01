@@ -12,7 +12,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-const val DEFAULT_CLOUD_SERVER = "https://cabin-translate-backend.onrender.com"
+const val DEFAULT_CLOUD_SERVER = "https://cabin-translate.onrender.com"
 
 data class CabinConfig(
     val serverHost: String = DEFAULT_CLOUD_SERVER,

@@ -2,7 +2,7 @@
 // Supports BOTH Tier 3 Direct-to-Edge (Ephemeral Token -> Google Gemini Live Edge)
 // AND automatic seamless fallback to Render Cloud Relay (/ws/cabin).
 
-const DEFAULT_BACKEND = "https://cabin-translate-backend.onrender.com";
+const DEFAULT_BACKEND = "https://cabin-translate.onrender.com";
 const TARGET_SAMPLE_RATE = 16000;
 
 let ws = null;

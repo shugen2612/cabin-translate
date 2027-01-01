@@ -137,7 +137,7 @@ sequenceDiagram
 
 Tại sao không dùng REST API (`POST /translate`)?
 - Với HTTP REST, mỗi câu phải mở request, đợi gửi hết câu, đợi xử lý xong mới nhận kết quả → trễ lớn, không truyền được âm thanh theo từng 64ms và Server không tự đẩy sự kiện (push) xuống Client được.
-- Với **WebSocket Full-Duplex** (`wss://cabin-translate-backend.onrender.com/ws/cabin`), chỉ cần bắt tay (handshake) 1 lần duy nhất rồi mở **2 chiều chạy song song độc lập**:
+- Với **WebSocket Full-Duplex** (`wss://cabin-translate.onrender.com/ws/cabin`), chỉ cần bắt tay (handshake) 1 lần duy nhất rồi mở **2 chiều chạy song song độc lập**:
   - **Chiều lên (Client → Server):**
     - *Binary Frame:* Luồng raw PCM16 16kHz mỗi 64ms (không mã hóa Base64 chiều lên để tiết kiệm 33% băng thông!).
     - *Text JSON Frame:* Gửi lệnh điều khiển bất cứ lúc nào mà không cần ngắt kết nối: `{"type": "config", ...}`, `{"type": "pacing", ...}`, `{"type": "flush"}`, `{"type": "reset"}`.

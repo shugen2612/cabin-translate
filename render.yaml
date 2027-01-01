@@ -1,7 +1,7 @@
 # 1-Click Blueprint for Render.com (https://render.com)
 services:
   - type: web
-    name: cabin-translate-backend
+    name: cabin-translate
     runtime: docker
     dockerfilePath: ./Dockerfile
     plan: free

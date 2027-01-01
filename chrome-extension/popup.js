@@ -1,4 +1,4 @@
-const BACKEND_URL = "https://cabin-translate-backend.onrender.com";
+const BACKEND_URL = "https://cabin-translate.onrender.com";
 
 const el = {
   statusLine: document.getElementById("status-line"),
