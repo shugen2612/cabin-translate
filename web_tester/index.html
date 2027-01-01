@@ -194,6 +194,39 @@
       </div>
 
       <div class="modal-body">
+        <div class="byok-box">
+          <div class="byok-head">
+            <span>Gemini API Key cá nhân (tùy chọn)</span>
+            <span id="badge-key-mode" class="key-mode-pill">Dùng máy chủ mặc định</span>
+          </div>
+          <div class="byok-input-row">
+            <input
+              type="password"
+              id="txt-api-key"
+              placeholder="Dán mã AIza... (để trống nếu dùng mặc định)"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button id="btn-toggle-key" class="btn btn-neutral btn-xs" type="button">Hiện</button>
+            <button id="btn-test-key" class="btn btn-neutral btn-xs" type="button">Kiểm tra</button>
+          </div>
+          <div id="lbl-key-status" class="field-hint">
+            Dùng key cá nhân giúp nối thẳng tới Google, miễn phí không giới hạn lượt. Key chỉ lưu trên máy bạn.
+          </div>
+          <details class="guide-details">
+            <summary>Chưa có key? Xem hướng dẫn lấy miễn phí (30 giây)</summary>
+            <ol class="guide-steps">
+              <li>Nhấn nút <strong>Mở Google AI Studio</strong> bên dưới và đăng nhập bằng tài khoản Gmail.</li>
+              <li>Bấm <strong>Create API key</strong> → chọn dự án có sẵn (hoặc tạo mới) → bấm <strong>Copy</strong> đoạn mã bắt đầu bằng <code>AIza...</code></li>
+              <li>Dán mã vào ô phía trên, bấm <strong>Kiểm tra</strong> rồi bấm <strong>Xong</strong>.</li>
+            </ol>
+            <div class="guide-actions">
+              <a class="btn btn-primary btn-xs" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Mở Google AI Studio ↗</a>
+              <span class="field-hint">Hoàn toàn miễn phí, không cần thẻ ngân hàng.</span>
+            </div>
+          </details>
+        </div>
+
         <label class="field">
           <span>Giọng thuyết minh</span>
           <select id="sel-voice">
@@ -254,7 +287,10 @@
         </div>
 
         <div class="modal-footer-actions">
-          <button id="btn-reset" class="btn btn-neutral btn-sm" type="button">Xóa ngữ cảnh phiên</button>
+          <div class="modal-footer-left">
+            <button id="btn-reset" class="btn btn-neutral btn-sm" type="button">Xóa ngữ cảnh</button>
+            <a class="text-btn" href="/privacy" target="_blank" rel="noopener noreferrer">Bảo mật</a>
+          </div>
           <button id="btn-done-settings" class="btn btn-primary btn-sm" type="button">Xong</button>
         </div>
       </div>

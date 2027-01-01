@@ -454,6 +454,10 @@ if WEB_TESTER_DIR.is_dir():
     async def serve_index():
         return FileResponse(str(WEB_TESTER_DIR / "index.html"))
 
+    @app.get("/privacy")
+    async def serve_privacy():
+        return FileResponse(str(WEB_TESTER_DIR / "privacy.html"))
+
     @app.get("/favicon.ico")
     async def serve_favicon():
         ico = WEB_TESTER_DIR / "favicon.ico"

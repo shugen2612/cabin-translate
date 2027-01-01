@@ -31,6 +31,11 @@ const el = {
   selMode: document.getElementById("sel-mode"),
   selVoice: document.getElementById("sel-voice"),
   txtGlossary: document.getElementById("txt-glossary"),
+  txtApiKey: document.getElementById("txt-api-key"),
+  btnToggleKey: document.getElementById("btn-toggle-key"),
+  btnTestKey: document.getElementById("btn-test-key"),
+  lblKeyStatus: document.getElementById("lbl-key-status"),
+  badgeKeyMode: document.getElementById("badge-key-mode"),
   summaryPanel: document.getElementById("summary-panel"),
   summaryTitle: document.getElementById("summary-title"),
   summaryBody: document.getElementById("summary-body"),
@@ -109,6 +114,104 @@ applyTelemetryPref(localStorage.getItem("cabin_show_telemetry") === "1");
 el.chkTelemetry?.addEventListener("change", () => {
   applyTelemetryPref(el.chkTelemetry.checked);
 });
+
+// === Hybrid BYOK (Bring Your Own Gemini API Key — Stored Locally Only) ===
+const BYOK_WS_BASE =
+  "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+const PRESET_STUDIO_VOICES = new Set(["Kore", "Aoede", "Puck", "Charon"]);
+
+function getUserApiKey() {
+  return (el.txtApiKey?.value || localStorage.getItem("cabin_user_api_key") || "").trim();
+}
+
+function updateKeyModeBadge() {
+  const hasKey = Boolean(getUserApiKey());
+  if (el.badgeKeyMode) {
+    el.badgeKeyMode.textContent = hasKey ? "Đang dùng Key cá nhân" : "Dùng máy chủ mặc định";
+    el.badgeKeyMode.classList.toggle("active", hasKey);
+  }
+}
+
+if (el.txtApiKey) {
+  el.txtApiKey.value = localStorage.getItem("cabin_user_api_key") || "";
+  updateKeyModeBadge();
+  el.txtApiKey.addEventListener("input", () => {
+    const val = el.txtApiKey.value.trim();
+    if (val) localStorage.setItem("cabin_user_api_key", val);
+    else localStorage.removeItem("cabin_user_api_key");
+    updateKeyModeBadge();
+  });
+}
+
+el.btnToggleKey?.addEventListener("click", () => {
+  if (!el.txtApiKey) return;
+  const hidden = el.txtApiKey.type === "password";
+  el.txtApiKey.type = hidden ? "text" : "password";
+  el.btnToggleKey.textContent = hidden ? "Ẩn" : "Hiện";
+});
+
+el.btnTestKey?.addEventListener("click", async () => {
+  const key = getUserApiKey();
+  if (!key) {
+    if (el.lblKeyStatus) el.lblKeyStatus.textContent = "Đang để trống — ứng dụng sẽ dùng máy chủ mặc định.";
+    return;
+  }
+  el.btnTestKey.disabled = true;
+  if (el.lblKeyStatus) el.lblKeyStatus.textContent = "Đang kiểm tra khóa với Google...";
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite?key=${encodeURIComponent(key)}`
+    );
+    if (res.ok) {
+      if (el.lblKeyStatus) el.lblKeyStatus.textContent = "Key hợp lệ — sẵn sàng kết nối thẳng Google (miễn phí, không qua máy chủ trung gian).";
+    } else {
+      if (el.lblKeyStatus) el.lblKeyStatus.textContent = `Key không hợp lệ hoặc bị hạn chế (HTTP ${res.status}). Hãy kiểm tra lại mã AIza...`;
+    }
+  } catch (err) {
+    if (el.lblKeyStatus) el.lblKeyStatus.textContent = `Không kết nối được tới Google: ${err.message}`;
+  } finally {
+    el.btnTestKey.disabled = false;
+  }
+});
+
+function buildClientLiveSetup(targetLang, voice, speakerMode, glossary) {
+  const cleanGlossary = (glossary || "").trim().slice(0, 600);
+  const glossaryPart = cleanGlossary
+    ? ` Từ điển thuật ngữ & tên riêng bắt buộc tuân thủ: ${cleanGlossary}.`
+    : "";
+  const speakerPart = speakerMode === "multi_speaker"
+    ? " Video có nhiều diễn giả khác nhau: bám sát và phân biệt rõ ngữ điệu, sắc thái, giới tính giọng nói của từng người đang phát biểu."
+    : "";
+  const sysInst =
+    `Bạn là phiên dịch viên lồng tiếng cabin trực tiếp sang ngôn ngữ mã ${targetLang}. ` +
+    `Dịch tự nhiên, truyền cảm, bám sát cảm xúc, nhịp nói và ngữ điệu của diễn giả gốc.` +
+    `${speakerPart}${glossaryPart}`;
+
+  const genCfg = {
+    responseModalities: ["AUDIO"],
+    translationConfig: {
+      targetLanguageCode: targetLang,
+      echoTargetLanguage: false,
+    },
+  };
+  if (speakerMode !== "multi_speaker" && String(voice || "").startsWith("gemini:")) {
+    const voiceName = voice.split(":")[1];
+    if (PRESET_STUDIO_VOICES.has(voiceName)) {
+      genCfg.speechConfig = {
+        voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+      };
+    }
+  }
+  return {
+    setup: {
+      model: "models/gemini-4-live-translate",
+      systemInstruction: { parts: [{ text: sysInst }] },
+      inputAudioTranscription: {},
+      outputAudioTranscription: {},
+      generationConfig: genCfg,
+    },
+  };
+}
 
 // === Audio & WebSocket State ===
 let ws = null;
@@ -474,21 +577,32 @@ function flushDirectTranscript() {
 }
 
 async function openDirectEdgeSocket(targetLang, voice, speakerMode, glossary, onAudio, onTranscript, onClosed) {
-  const res = await fetch("/api/ephemeral-token", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      target_lang: targetLang,
-      voice,
-      speaker_mode: speakerMode,
-      glossary,
-    }),
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const tok = await res.json();
+  const userKey = getUserApiKey();
+  let wsUrl;
+  let setupMessage;
+
+  if (userKey) {
+    wsUrl = `${BYOK_WS_BASE}?key=${encodeURIComponent(userKey)}`;
+    setupMessage = buildClientLiveSetup(targetLang, voice, speakerMode, glossary);
+  } else {
+    const res = await fetch("/api/ephemeral-token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        target_lang: targetLang,
+        voice,
+        speaker_mode: speakerMode,
+        glossary,
+      }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const tok = await res.json();
+    wsUrl = tok.ws_url;
+    setupMessage = tok.setup_message;
+  }
 
   return await new Promise((resolve, reject) => {
-    const socket = new WebSocket(tok.ws_url);
+    const socket = new WebSocket(wsUrl);
     let settled = false;
     const timer = setTimeout(() => {
       if (!settled) {
@@ -499,7 +613,7 @@ async function openDirectEdgeSocket(targetLang, voice, speakerMode, glossary, on
     }, 8000);
 
     socket.onopen = () => {
-      socket.send(JSON.stringify(tok.setup_message));
+      socket.send(JSON.stringify(setupMessage));
     };
 
     socket.onmessage = async (event) => {
@@ -638,7 +752,8 @@ async function startCapture(mode) {
 
   mediaStream.getAudioTracks()[0].onended = () => stopCapture();
 
-  const wantDirect = el.selMode.value === "live_e2e" && el.chkDirectEdge?.checked;
+  const hasUserKey = Boolean(getUserApiKey());
+  const wantDirect = hasUserKey || (el.selMode.value === "live_e2e" && el.chkDirectEdge?.checked);
   if (wantDirect) {
     try {
       el.badgeConn.textContent = "Đang kết nối...";
@@ -672,10 +787,15 @@ async function startCapture(mode) {
       );
       directEdgeActive = true;
       setRunningUi(true, mode === "tab" ? "Đang dịch Tab" : "Đang dịch Micro");
-      el.badgeMt.textContent = "MT: Google Edge";
+      el.badgeMt.textContent = hasUserKey ? "MT: Key cá nhân (Google)" : "MT: Google Edge";
       startAudioPipeline(mode);
       return;
     } catch (err) {
+      if (hasUserKey) {
+        stopCapture();
+        showBanner("API Key cá nhân không hợp lệ hoặc đã hết hạn mức. Mở Cài đặt (⚙️) để kiểm tra lại hoặc xóa trống để dùng máy chủ mặc định.");
+        return;
+      }
       console.warn("Direct Edge fallback to Relay:", err.message);
     }
   }
@@ -871,7 +991,8 @@ async function toggleReverseMic() {
   };
 
   try {
-    if (el.chkDirectEdge?.checked) {
+    const hasUserKey = Boolean(getUserApiKey());
+    if (hasUserKey || el.chkDirectEdge?.checked) {
       revWs = await openDirectEdgeSocket(
         partnerLang,
         "live:clone",
@@ -893,7 +1014,12 @@ async function toggleReverseMic() {
     } else {
       throw new Error("Use relay");
     }
-  } catch {
+  } catch (err) {
+    if (getUserApiKey()) {
+      stopReverseMic();
+      showBanner("API Key cá nhân không hợp lệ hoặc đã hết hạn mức. Kiểm tra lại trong Cài đặt (⚙️).");
+      return;
+    }
     const wsProto = location.protocol === "https:" ? "wss" : "ws";
     revWs = new WebSocket(`${wsProto}://${location.host}/ws/cabin`);
     revDirectEdge = false;

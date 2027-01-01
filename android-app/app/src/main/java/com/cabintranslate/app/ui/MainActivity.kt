@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.Editable
+import android.text.InputType
 import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
@@ -63,6 +64,7 @@ class MainActivity : AppCompatActivity() {
     private var directEdgeEnabled: Boolean = true
     private var showTelemetry: Boolean = false
     private var currentGlossary: String = ""
+    private var currentUserApiKey: String = ""
     private var cachedSummary: SummaryResult? = null
 
     private val voiceCodes = listOf(
@@ -188,6 +190,7 @@ class MainActivity : AppCompatActivity() {
         directEdgeEnabled = cfg.directEdgeEnabled
         showTelemetry = cfg.showTelemetry
         currentGlossary = cfg.glossary
+        currentUserApiKey = cfg.userApiKey
 
         binding.btnToggleTheme.setImageResource(
             if (currentThemeMode == "light") R.drawable.ic_moon else R.drawable.ic_sun
@@ -221,6 +224,7 @@ class MainActivity : AppCompatActivity() {
             directEdgeEnabled = directEdgeEnabled,
             speakerMode = resolvedSpeakerMode,
             partnerLang = prevPartner,
+            userApiKey = currentUserApiKey,
         )
     }
 
@@ -337,8 +341,41 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun showByokBeginnerGuideDialog() {
+        val guideMessage = """
+            Bạn chỉ mất khoảng 30 giây để tạo Gemini API Key miễn phí của riêng mình (không cần thẻ ngân hàng):
+
+            Bước 1: Nhấn "Mở Google AI Studio" bên dưới và đăng nhập bằng tài khoản Google (Gmail).
+
+            Bước 2: Bấm nút "Create API key" → chọn dự án có sẵn (hoặc tạo mới) → bấm "Copy" đoạn mã bắt đầu bằng AIza...
+
+            Bước 3: Quay lại Cabin Translate, dán mã vào ô "Gemini API Key cá nhân" trong Cài đặt → bấm "Kiểm tra key" → bấm "Lưu".
+
+            Quyền riêng tư: Khóa của bạn chỉ lưu cục bộ trên điện thoại này và kết nối trực tiếp tới Google AI, không gửi qua máy chủ trung gian.
+        """.trimIndent()
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Hướng dẫn lấy API Key miễn phí")
+            .setMessage(guideMessage)
+            .setNegativeButton("Đóng", null)
+            .setPositiveButton("Mở Google AI Studio") { _, _ ->
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
+                } catch (_: Exception) {
+                    Toast.makeText(this, "Hãy mở aistudio.google.com/apikey trên trình duyệt.", Toast.LENGTH_LONG).show()
+                }
+            }
+            .show()
+    }
+
     private fun showSettingsDialog() {
         val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_server_settings, null)
+        val tvKeyMode = dialogView.findViewById<TextView>(R.id.tvDialogKeyMode)
+        val etApiKey = dialogView.findViewById<EditText>(R.id.etDialogApiKey)
+        val btnToggleKey = dialogView.findViewById<MaterialButton>(R.id.btnDialogToggleKey)
+        val btnTestKey = dialogView.findViewById<MaterialButton>(R.id.btnDialogTestKey)
+        val tvKeyStatus = dialogView.findViewById<TextView>(R.id.tvDialogKeyStatus)
+        val btnKeyGuide = dialogView.findViewById<TextView>(R.id.btnDialogKeyGuide)
         val spVoice = dialogView.findViewById<Spinner>(R.id.spDialogVoice)
         val swShowOverlay = dialogView.findViewById<MaterialSwitch>(R.id.swDialogShowOverlay)
         val etGlossary = dialogView.findViewById<EditText>(R.id.etDialogGlossary)
@@ -347,6 +384,61 @@ class MainActivity : AppCompatActivity() {
         val swFallbackMode = dialogView.findViewById<MaterialSwitch>(R.id.swDialogFallbackMode)
         val swTelemetry = dialogView.findViewById<MaterialSwitch>(R.id.swDialogTelemetry)
         val btnDialogBrowser = dialogView.findViewById<MaterialButton>(R.id.btnDialogOpenBrowser)
+        val btnDialogPrivacy = dialogView.findViewById<TextView>(R.id.btnDialogPrivacy)
+
+        fun refreshKeyModePill(raw: String) {
+            val active = raw.trim().isNotEmpty()
+            tvKeyMode.text = if (active) "Key cá nhân" else "Mặc định"
+            tvKeyMode.setTextColor(
+                ContextCompat.getColor(
+                    this,
+                    if (active) R.color.accent_green else R.color.text_muted,
+                )
+            )
+        }
+
+        etApiKey.setText(currentUserApiKey)
+        refreshKeyModePill(currentUserApiKey)
+        etApiKey.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                refreshKeyModePill(s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        var keyVisible = false
+        btnToggleKey.setOnClickListener {
+            keyVisible = !keyVisible
+            etApiKey.inputType = if (keyVisible) {
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            } else {
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+            etApiKey.setSelection(etApiKey.text?.length ?: 0)
+            btnToggleKey.text = if (keyVisible) "Ẩn mã" else "Hiện mã"
+        }
+
+        btnTestKey.setOnClickListener {
+            val key = etApiKey.text.toString().trim()
+            btnTestKey.isEnabled = false
+            tvKeyStatus.text = "Đang kiểm tra khóa với Google..."
+            lifecycleScope.launch {
+                val (ok, msg) = CabinSummaryClient.verifyUserApiKey(key)
+                tvKeyStatus.text = msg
+                tvKeyStatus.setTextColor(
+                    ContextCompat.getColor(
+                        this@MainActivity,
+                        if (ok && key.isNotEmpty()) R.color.accent_green else R.color.text_muted,
+                    )
+                )
+                btnTestKey.isEnabled = true
+            }
+        }
+
+        btnKeyGuide.setOnClickListener {
+            showByokBeginnerGuideDialog()
+        }
 
         spVoice.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, voiceLabels)
         spVoice.setSelection(voiceCodes.indexOf(currentVoiceCode).coerceAtLeast(0))
@@ -364,6 +456,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Lưu") { _, _ ->
                 val prevOverlay = showOverlayEnabled
                 val wantsOverlay = swShowOverlay.isChecked
+                currentUserApiKey = etApiKey.text.toString().trim()
                 currentVoiceCode = voiceCodes.getOrElse(spVoice.selectedItemPosition) { "live:clone" }
                 currentGlossary = etGlossary.text.toString().trim().take(600)
                 directEdgeEnabled = swDirectEdge.isChecked
@@ -402,6 +495,12 @@ class MainActivity : AppCompatActivity() {
             dialog.dismiss()
             saveCurrentConfig()
             startActivity(Intent(this, InAppBrowserActivity::class.java))
+        }
+        btnDialogPrivacy.setOnClickListener {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(readConfigFromUi().buildPrivacyUrl())))
+            } catch (_: Exception) {
+            }
         }
         dialog.show()
     }

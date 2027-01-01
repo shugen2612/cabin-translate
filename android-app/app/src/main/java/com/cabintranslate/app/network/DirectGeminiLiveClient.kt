@@ -5,6 +5,7 @@ import android.os.Looper
 import android.util.Base64
 import android.util.Log
 import com.cabintranslate.app.model.CabinConfig
+import com.cabintranslate.app.model.CabinLanguages
 import com.cabintranslate.app.model.CabinSegment
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -14,6 +15,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -38,6 +40,77 @@ class DirectGeminiLiveClient(
 ) {
     companion object {
         private const val TAG = "DirectEdgeLive"
+        private const val BYOK_WS_URL =
+            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+        private val PRESET_VOICES = setOf("Kore", "Aoede", "Puck", "Charon")
+    }
+
+    private fun buildLocalSetupMessage(config: CabinConfig): Pair<String, String> {
+        val tgtCode = CabinLanguages.normalizeCode(config.targetLang)
+        val tgtName = CabinLanguages.findByCode(tgtCode).shortName
+        val cleanGlossary = config.glossary.trim().take(600)
+        val glossaryPart = if (cleanGlossary.isNotEmpty()) {
+            " Từ điển thuật ngữ & tên riêng bắt buộc tuân thủ: $cleanGlossary."
+        } else ""
+        val speakerPart = if (config.speakerMode == "multi_speaker") {
+            " Video có nhiều diễn giả khác nhau: bám sát và phân biệt rõ ngữ điệu, sắc thái, giới tính giọng nói của từng người đang phát biểu."
+        } else ""
+        val sysInst = "Bạn là phiên dịch viên lồng tiếng cabin trực tiếp sang $tgtName. " +
+            "Dịch tự nhiên, truyền cảm, bám sát cảm xúc, nhịp nói và ngữ điệu của diễn giả gốc." +
+            speakerPart + glossaryPart
+
+        val genCfg = JSONObject().apply {
+            put("responseModalities", JSONArray().put("AUDIO"))
+            put(
+                "translationConfig",
+                JSONObject().apply {
+                    put("targetLanguageCode", tgtCode)
+                    put("echoTargetLanguage", false)
+                }
+            )
+        }
+
+        var voiceLabel = "byok:clone"
+        if (config.speakerMode != "multi_speaker" && config.voice.startsWith("gemini:")) {
+            val cand = config.voice.substringAfter("gemini:")
+            if (cand in PRESET_VOICES) {
+                voiceLabel = "byok:$cand"
+                genCfg.put(
+                    "speechConfig",
+                    JSONObject().apply {
+                        put(
+                            "voiceConfig",
+                            JSONObject().apply {
+                                put(
+                                    "prebuiltVoiceConfig",
+                                    JSONObject().put("voiceName", cand)
+                                )
+                            }
+                        )
+                    }
+                )
+            }
+        }
+
+        val setupJson = JSONObject().apply {
+            put(
+                "setup",
+                JSONObject().apply {
+                    put("model", "models/gemini-4-live-translate")
+                    put(
+                        "systemInstruction",
+                        JSONObject().put(
+                            "parts",
+                            JSONArray().put(JSONObject().put("text", sysInst))
+                        )
+                    )
+                    put("inputAudioTranscription", JSONObject())
+                    put("outputAudioTranscription", JSONObject())
+                    put("generationConfig", genCfg)
+                }
+            )
+        }
+        return setupJson.toString() to voiceLabel
     }
 
     private val client = OkHttpClient.Builder()
@@ -86,41 +159,58 @@ class DirectGeminiLiveClient(
         firstAudioLatencyMs = 0.0
 
         executor.execute {
+            val isByok = config.hasUserApiKey
             try {
-                val payload = JSONObject().apply {
-                    put("target_lang", config.targetLang)
-                    put("voice", config.voice)
-                    put("glossary", config.glossary.trim())
-                    put("speaker_mode", config.speakerMode)
-                }
-                val req = Request.Builder()
-                    .url(config.buildEphemeralTokenUrl())
-                    .post(payload.toString().toRequestBody(jsonMediaType))
-                    .build()
-
-                val tokenJson: JSONObject = client.newCall(req).execute().use { resp ->
-                    val bodyStr = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) {
-                        throw RuntimeException("Ephemeral HTTP ${resp.code}")
+                val wsReq: Request
+                val setupMsg: String
+                if (isByok) {
+                    val (localSetup, vLabel) = buildLocalSetupMessage(config)
+                    setupMsg = localSetup
+                    activeVoiceLabel = vLabel
+                    Log.i(TAG, "Opening BYOK Direct Google WebSocket (target=$activeTargetLang, voice=$activeVoiceLabel)")
+                    wsReq = Request.Builder()
+                        .url(BYOK_WS_URL)
+                        .addHeader("x-goog-api-key", config.userApiKey.trim())
+                        .build()
+                } else {
+                    val payload = JSONObject().apply {
+                        put("target_lang", config.targetLang)
+                        put("voice", config.voice)
+                        put("glossary", config.glossary.trim())
+                        put("speaker_mode", config.speakerMode)
                     }
-                    JSONObject(bodyStr)
+                    val req = Request.Builder()
+                        .url(config.buildEphemeralTokenUrl())
+                        .post(payload.toString().toRequestBody(jsonMediaType))
+                        .build()
+
+                    val tokenJson: JSONObject = client.newCall(req).execute().use { resp ->
+                        val bodyStr = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) {
+                            throw RuntimeException("Ephemeral HTTP ${resp.code}")
+                        }
+                        JSONObject(bodyStr)
+                    }
+
+                    if (isClosedByUser) return@execute
+
+                    val wsUrl = tokenJson.getString("ws_url")
+                    setupMsg = tokenJson.getJSONObject("setup_message").toString()
+                    activeVoiceLabel = tokenJson.optString("voice_used", "live:clone")
+                    Log.i(TAG, "Opening Direct-to-Edge WebSocket (target=$activeTargetLang, voice=$activeVoiceLabel)")
+                    wsReq = Request.Builder().url(wsUrl).build()
                 }
-
-                if (isClosedByUser) return@execute
-
-                val wsUrl = tokenJson.getString("ws_url")
-                val setupMsg = tokenJson.getJSONObject("setup_message").toString()
-                activeVoiceLabel = tokenJson.optString("voice_used", "live:clone")
-
-                Log.i(TAG, "Opening Direct-to-Edge WebSocket (target=$activeTargetLang, voice=$activeVoiceLabel)")
-                val wsReq = Request.Builder().url(wsUrl).build()
 
                 var setupSettled = false
                 val setupTimeout = Runnable {
                     if (!setupSettled && !isClosedByUser) {
                         setupSettled = true
                         disconnectInternal()
-                        onFallbackToRelay("Direct Edge setup timeout")
+                        if (isByok) {
+                            onDisconnected("API Key cá nhân kết nối quá thời gian. Kiểm tra mạng hoặc khóa trong Cài đặt.")
+                        } else {
+                            onFallbackToRelay("Direct Edge setup timeout")
+                        }
                     }
                 }
                 mainHandler.postDelayed(setupTimeout, 8000L)
@@ -158,10 +248,20 @@ class DirectGeminiLiveClient(
                         if (isClosedByUser) return
                         if (!setupSettled) {
                             setupSettled = true
-                            Log.w(TAG, "Direct Edge failed before setup (${t.message}), falling back to Relay.")
-                            onFallbackToRelay(t.message ?: "Direct Edge failure")
+                            if (isByok) {
+                                val code = response?.code ?: 0
+                                val msg = if (code == 400 || code == 401 || code == 403) {
+                                    "API Key cá nhân không hợp lệ hoặc bị hạn chế ($code). Kiểm tra lại trong Cài đặt."
+                                } else {
+                                    "Không kết nối được tới Google bằng API Key cá nhân (${t.message ?: "network"})."
+                                }
+                                onDisconnected(msg)
+                            } else {
+                                Log.w(TAG, "Direct Edge failed before setup (${t.message}), falling back to Relay.")
+                                onFallbackToRelay(t.message ?: "Direct Edge failure")
+                            }
                         } else {
-                            onDisconnected("Mất kết nối Google Edge: ${t.message ?: "network"}")
+                            onDisconnected("Mất kết nối Google: ${t.message ?: "network"}")
                         }
                     }
 
@@ -171,16 +271,24 @@ class DirectGeminiLiveClient(
                         if (isClosedByUser) return
                         if (!setupSettled) {
                             setupSettled = true
-                            onFallbackToRelay("Closed ($code)")
+                            if (isByok) {
+                                onDisconnected("API Key cá nhân bị từ chối hoặc hết hạn mức ($code). Kiểm tra lại trong Cài đặt.")
+                            } else {
+                                onFallbackToRelay("Closed ($code)")
+                            }
                         } else {
-                            onDisconnected("Đã đóng kết nối Google Edge ($code)")
+                            onDisconnected("Đã đóng kết nối Google ($code)")
                         }
                     }
                 })
             } catch (e: Exception) {
                 if (!isClosedByUser) {
-                    Log.w(TAG, "Ephemeral token unavailable (${e.message}), using Relay fallback.")
-                    onFallbackToRelay(e.message ?: "Token error")
+                    if (isByok) {
+                        onDisconnected("Lỗi kết nối bằng API Key cá nhân: ${e.message ?: "network"}")
+                    } else {
+                        Log.w(TAG, "Ephemeral token unavailable (${e.message}), using Relay fallback.")
+                        onFallbackToRelay(e.message ?: "Token error")
+                    }
                 }
             }
         }

@@ -56,6 +56,35 @@
         <input id="rng-vol" type="range" min="0" max="100" value="12" />
       </label>
 
+      <!-- Hybrid BYOK Key Setup + Beginner Guide -->
+      <details id="byok-panel" class="adv-details">
+        <summary class="byok-summary">
+          <span>API Key cá nhân (dùng không giới hạn)</span>
+          <span id="badge-key-state" class="mini-pill">Mặc định</span>
+        </summary>
+        <div class="adv-body">
+          <div class="key-row">
+            <input id="txt-api-key" type="password" placeholder="Dán mã AIza... (tùy chọn)" autocomplete="off" spellcheck="false" />
+            <button id="btn-toggle-key" class="btn-sm" type="button">Hiện</button>
+            <button id="btn-test-key" class="btn-sm" type="button">Kiểm tra</button>
+          </div>
+          <div id="lbl-key-status" class="hint-text">
+            Để trống nếu muốn dùng thử mặc định. Dùng key riêng sẽ nối thẳng tới Google, miễn phí &amp; không bị giới hạn chung.
+          </div>
+
+          <details class="guide-box">
+            <summary>Chưa có key? Hướng dẫn lấy miễn phí (30 giây)</summary>
+            <ol class="guide-steps">
+              <li>Nhấn <strong>Mở Google AI Studio</strong> bên dưới và đăng nhập bằng Gmail.</li>
+              <li>Bấm <strong>Create API key</strong> → chọn dự án → bấm <strong>Copy</strong> mã bắt đầu bằng <code>AIza...</code></li>
+              <li>Quay lại đây, dán vào ô trên rồi bấm <strong>Kiểm tra</strong>.</li>
+            </ol>
+            <button id="btn-open-aistudio" class="btn-guide" type="button">Mở Google AI Studio ↗</button>
+            <div class="hint-text">Miễn phí, không cần thẻ ngân hàng. Key chỉ lưu trên máy bạn.</div>
+          </details>
+        </div>
+      </details>
+
       <details class="adv-details">
         <summary>Tùy chọn nâng cao</summary>
         <div class="adv-body">

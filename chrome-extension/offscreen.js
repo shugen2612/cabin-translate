@@ -3,7 +3,51 @@
 // AND automatic seamless fallback to Render Cloud Relay (/ws/cabin).
 
 const DEFAULT_BACKEND = "https://cabin-translate.onrender.com";
+const BYOK_WS_BASE =
+  "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+const PRESET_STUDIO_VOICES = new Set(["Kore", "Aoede", "Puck", "Charon"]);
 const TARGET_SAMPLE_RATE = 16000;
+
+function buildClientLiveSetup(config) {
+  const targetLang = config.targetLang || "vi";
+  const speakerMode = config.speakerMode || "auto";
+  const cleanGlossary = (config.glossary || "").trim().slice(0, 600);
+  const glossaryPart = cleanGlossary
+    ? ` Từ điển thuật ngữ & tên riêng bắt buộc tuân thủ: ${cleanGlossary}.`
+    : "";
+  const speakerPart = speakerMode === "multi_speaker"
+    ? " Video có nhiều diễn giả khác nhau: bám sát và phân biệt rõ ngữ điệu, sắc thái, giới tính giọng nói của từng người đang phát biểu."
+    : "";
+  const sysInst =
+    `Bạn là phiên dịch viên lồng tiếng cabin trực tiếp sang ngôn ngữ mã ${targetLang}. ` +
+    `Dịch tự nhiên, truyền cảm, bám sát cảm xúc, nhịp nói và ngữ điệu của diễn giả gốc.` +
+    `${speakerPart}${glossaryPart}`;
+
+  const genCfg = {
+    responseModalities: ["AUDIO"],
+    translationConfig: {
+      targetLanguageCode: targetLang,
+      echoTargetLanguage: false,
+    },
+  };
+  if (speakerMode !== "multi_speaker" && String(config.voice || "").startsWith("gemini:")) {
+    const voiceName = config.voice.split(":")[1];
+    if (PRESET_STUDIO_VOICES.has(voiceName)) {
+      genCfg.speechConfig = {
+        voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+      };
+    }
+  }
+  return {
+    setup: {
+      model: "models/gemini-4-live-translate",
+      systemInstruction: { parts: [{ text: sysInst }] },
+      inputAudioTranscription: {},
+      outputAudioTranscription: {},
+      generationConfig: genCfg,
+    },
+  };
+}
 
 let ws = null;
 let directMode = false;
@@ -138,23 +182,34 @@ function flushDirectTranscript() {
 }
 
 async function openDirectEdgeWebSocket(backendBase, config) {
-  const res = await fetch(`${backendBase}/api/ephemeral-token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      target_lang: config.targetLang || "vi",
-      voice: config.voice || "live:clone",
-      glossary: config.glossary || "",
-      speaker_mode: config.speakerMode || "auto",
-    }),
-  });
-  if (!res.ok) {
-    throw new Error(`Ephemeral token HTTP ${res.status}`);
+  const userKey = (config.userApiKey || "").trim();
+  let wsUrl;
+  let setupMessage;
+
+  if (userKey) {
+    wsUrl = `${BYOK_WS_BASE}?key=${encodeURIComponent(userKey)}`;
+    setupMessage = buildClientLiveSetup(config);
+  } else {
+    const res = await fetch(`${backendBase}/api/ephemeral-token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        target_lang: config.targetLang || "vi",
+        voice: config.voice || "live:clone",
+        glossary: config.glossary || "",
+        speaker_mode: config.speakerMode || "auto",
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(`Ephemeral token HTTP ${res.status}`);
+    }
+    const tok = await res.json();
+    wsUrl = tok.ws_url;
+    setupMessage = tok.setup_message;
   }
-  const tok = await res.json();
 
   return await new Promise((resolve, reject) => {
-    const socket = new WebSocket(tok.ws_url);
+    const socket = new WebSocket(wsUrl);
     let settled = false;
 
     const timer = setTimeout(() => {
@@ -166,7 +221,7 @@ async function openDirectEdgeWebSocket(backendBase, config) {
     }, 8000);
 
     socket.onopen = () => {
-      socket.send(JSON.stringify(tok.setup_message));
+      socket.send(JSON.stringify(setupMessage));
     };
 
     socket.onmessage = async (event) => {
@@ -295,16 +350,30 @@ async function startCapture(streamId, config) {
     video: false,
   });
 
-  // Prefer Tier 3 Direct-to-Edge Ephemeral Token if enabled, with automatic seamless Relay fallback
+  // Priority: 1) User BYOK Direct Google (zero server load) -> 2) Ephemeral Direct Edge -> 3) Cloud Relay
   directMode = false;
-  if (activeConfig.directEdge !== false) {
+  const hasUserKey = Boolean((activeConfig.userApiKey || "").trim());
+  if (hasUserKey) {
+    try {
+      ws = await openDirectEdgeWebSocket(backendBase, activeConfig);
+      directMode = true;
+      chrome.runtime.sendMessage({
+        type: "OFFSCREEN_STATUS",
+        transport: "byok",
+        statusText: "Đang dịch trực tiếp bằng Key cá nhân",
+      }).catch(() => {});
+    } catch (err) {
+      stopEverything("API Key cá nhân không hợp lệ hoặc đã hết hạn mức. Kiểm tra lại trong mục API Key cá nhân.");
+      return;
+    }
+  } else if (activeConfig.directEdge !== false) {
     try {
       ws = await openDirectEdgeWebSocket(backendBase, activeConfig);
       directMode = true;
       chrome.runtime.sendMessage({
         type: "OFFSCREEN_STATUS",
         transport: "direct-edge",
-        statusText: "⚡ Đang dịch trực tiếp qua Google Edge (siêu thấp trễ)",
+        statusText: "Đang dịch trực tiếp qua Google Edge",
       }).catch(() => {});
     } catch (err) {
       console.warn("Direct Edge unavailable, falling back to Cloud Relay:", err.message);
@@ -313,7 +382,7 @@ async function startCapture(streamId, config) {
       chrome.runtime.sendMessage({
         type: "OFFSCREEN_STATUS",
         transport: "relay",
-        statusText: "🟢 Đang dịch qua Cloud Backend Relay",
+        statusText: "Đang dịch qua máy chủ dự phòng",
       }).catch(() => {});
     }
   } else {
@@ -322,7 +391,7 @@ async function startCapture(streamId, config) {
     chrome.runtime.sendMessage({
       type: "OFFSCREEN_STATUS",
       transport: "relay",
-      statusText: "🟢 Đang dịch qua Cloud Backend Relay",
+      statusText: "Đang dịch qua máy chủ",
     }).catch(() => {});
   }
 

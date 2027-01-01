@@ -102,13 +102,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         activeState = {
           running: true,
           tabId,
-          transport: config.directEdge ? "direct-edge" : "relay",
+          transport: config.userApiKey ? "byok" : (config.directEdge ? "direct-edge" : "relay"),
           statusText: "Đang kết nối...",
           lastSource: "",
           lastTarget: "",
           latencyMs: 0,
         };
-        chrome.action.setBadgeBackgroundColor({ color: "#2563eb" });
+        chrome.action.setBadgeBackgroundColor({ color: "#1A73E8" });
         chrome.action.setBadgeText({ text: "ON" });
 
         await chrome.runtime.sendMessage({

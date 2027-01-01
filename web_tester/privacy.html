@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chính sách bảo mật — Cabin Translate</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+  <style>
+    :root {
+      --bg: #fafafa;
+      --surface: #ffffff;
+      --border: #e5e7eb;
+      --text: #111827;
+      --muted: #4b5563;
+      --accent: #1a73e8;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111214;
+        --surface: #1b1c1f;
+        --border: #2a2c32;
+        --text: #f3f4f6;
+        --muted: #9ca3af;
+        --accent: #4b8bf4;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.65;
+      padding: 36px 20px 64px;
+    }
+    .doc {
+      max-width: 740px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 32px 36px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.5rem; letter-spacing: -0.02em; }
+    .meta { color: var(--muted); font-size: 0.88rem; margin-bottom: 24px; }
+    h2 { font-size: 1.05rem; margin: 24px 0 8px; }
+    p, li { color: var(--muted); font-size: 0.94rem; }
+    ul { padding-left: 20px; margin: 6px 0 12px; }
+    hr { border: none; border-top: 1px solid var(--border); margin: 28px 0; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .back { display: inline-block; margin-bottom: 18px; font-size: 0.88rem; font-weight: 500; }
+  </style>
+</head>
+<body>
+  <article class="doc">
+    <a class="back" href="/">← Quay lại Cabin Translate</a>
+    <h1>Chính sách bảo mật — Cabin Translate</h1>
+    <div class="meta">Cập nhật lần cuối: 01/2027 · Áp dụng cho Web App, Chrome Extension và Ứng dụng Android</div>
+
+    <h2>1. Dữ liệu âm thanh được xử lý như thế nào?</h2>
+    <p>
+      Cabin Translate chỉ thu âm thanh từ tab trình duyệt, âm thanh phát trên thiết bị hoặc micro <strong>khi bạn chủ động nhấn nút Bắt đầu dịch</strong>.
+      Luồng âm thanh được truyền theo thời gian thực để thực hiện dịch giọng nói và hiển thị phụ đề trực tiếp.
+      Chúng tôi <strong>không ghi âm lưu trữ, không bán và không chia sẻ</strong> dữ liệu âm thanh của bạn cho bên thứ ba phục vụ quảng cáo.
+    </p>
+
+    <h2>2. Khóa API cá nhân (BYOK — Bring Your Own Key)</h2>
+    <ul>
+      <li>Nếu bạn nhập khóa <strong>Gemini API Key cá nhân</strong> trong mục Cài đặt, khóa này chỉ được lưu <strong>cục bộ trên thiết bị của bạn</strong> (<code>localStorage</code> trên Web, <code>chrome.storage.local</code> trên Chrome Extension, hoặc <code>SharedPreferences</code> trên Android).</li>
+      <li>Khi sử dụng khóa cá nhân, thiết bị của bạn kết nối <strong>trực tiếp tới máy chủ Google AI</strong> (<code>generativelanguage.googleapis.com</code>). Khóa API cá nhân của bạn không bao giờ được gửi tới hay lưu trữ trên máy chủ trung gian của Cabin Translate.</li>
+    </ul>
+
+    <h2>3. Lịch sử phụ đề &amp; cài đặt</h2>
+    <p>
+      Tùy chọn ngôn ngữ, giọng đọc, từ điển thuật ngữ và lịch sử phụ đề đều được lưu cục bộ trên thiết bị của bạn và có thể xóa bất cứ lúc nào ngay trong ứng dụng.
+    </p>
+
+    <h2>4. Quyền truy cập trên trình duyệt &amp; Android</h2>
+    <ul>
+      <li><strong>Chrome Extension:</strong> Sử dụng <code>tabCapture</code> và <code>offscreen</code> để lấy luồng âm thanh tab video đang mở; <code>activeTab</code> và <code>scripting</code> để hiển thị thanh phụ đề nổi trên chính tab bạn chọn; <code>storage</code> để lưu cài đặt cục bộ.</li>
+      <li><strong>Android:</strong> Sử dụng quyền ghi âm / bắt âm thanh hệ thống (<code>MediaProjection</code>) và hiển thị trên ứng dụng khác (<code>SYSTEM_ALERT_WINDOW</code>, có thể tắt trong Cài đặt) chỉ khi bạn bật phiên dịch.</li>
+    </ul>
+
+    <hr />
+
+    <h1>Privacy Policy (English Summary)</h1>
+    <p>
+      <strong>Cabin Translate</strong> (Web, Chrome Extension, and Android App) captures tab, playback, or microphone audio strictly while an active translation session is initiated by the user.
+    </p>
+    <ul>
+      <li><strong>No Audio Storage:</strong> Real-time audio streams are transmitted solely to generate live translated speech and captions and are never persisted or sold.</li>
+      <li><strong>Local API Key (BYOK):</strong> When a user supplies their own Gemini API Key, the key is stored strictly on the user's local device and sent directly to Google's official API (<code>generativelanguage.googleapis.com</code>). It is never sent to or stored by Cabin Translate servers.</li>
+      <li><strong>Minimal Permissions:</strong> Browser permissions (<code>tabCapture</code>, <code>offscreen</code>, <code>activeTab</code>, <code>scripting</code>, <code>storage</code>) and Android permissions (<code>RECORD_AUDIO</code>, <code>MediaProjection</code>, optional overlay) are used exclusively for real-time audio translation, caption overlay rendering, and local preferences.</li>
+      <li><strong>User Control:</strong> Users can stop translation, hide captions, revoke permissions, or delete saved local transcript history and API keys at any time.</li>
+    </ul>
+  </article>
+</body>
+</html>

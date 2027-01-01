@@ -30,7 +30,10 @@ data class CabinConfig(
     val directEdgeEnabled: Boolean = true,
     val speakerMode: String = "auto", // "auto" | "multi_speaker" | "single_voice"
     val partnerLang: String = "en",
+    val userApiKey: String = "",
 ) {
+    val hasUserApiKey: Boolean
+        get() = userApiKey.trim().isNotEmpty()
     private fun baseHttpUrl(): String {
         val raw = serverHost.trim().trimEnd('/')
         val secure = raw.startsWith("https://", ignoreCase = true) || raw.startsWith("wss://", ignoreCase = true)
@@ -64,6 +67,8 @@ data class CabinConfig(
     fun buildSummarizeUrl(): String = "${baseHttpUrl()}/api/summarize"
 
     fun buildEphemeralTokenUrl(): String = "${baseHttpUrl()}/api/ephemeral-token"
+
+    fun buildPrivacyUrl(): String = "${baseHttpUrl()}/privacy"
 }
 
 data class TranscriptItem(
@@ -163,6 +168,7 @@ object CabinPrefs {
             directEdgeEnabled = sp.getBoolean("directEdgeEnabled", true),
             speakerMode = sp.getString("speakerMode", "auto") ?: "auto",
             partnerLang = sp.getString("partnerLang", "en") ?: "en",
+            userApiKey = sp.getString("userApiKey", "") ?: "",
         )
     }
 
@@ -182,6 +188,7 @@ object CabinPrefs {
             .putBoolean("directEdgeEnabled", config.directEdgeEnabled)
             .putString("speakerMode", config.speakerMode)
             .putString("partnerLang", config.partnerLang)
+            .putString("userApiKey", config.userApiKey.trim())
             .apply()
     }
 }

@@ -11,6 +11,12 @@ const el = {
   selVoice: document.getElementById("sel-voice"),
   rngVol: document.getElementById("rng-vol"),
   lblVol: document.getElementById("lbl-vol"),
+  txtApiKey: document.getElementById("txt-api-key"),
+  btnToggleKey: document.getElementById("btn-toggle-key"),
+  btnTestKey: document.getElementById("btn-test-key"),
+  lblKeyStatus: document.getElementById("lbl-key-status"),
+  badgeKeyState: document.getElementById("badge-key-state"),
+  btnOpenAiStudio: document.getElementById("btn-open-aistudio"),
   txtGlossary: document.getElementById("txt-glossary"),
   chkOverlay: document.getElementById("chk-overlay"),
   chkDirectEdge: document.getElementById("chk-direct-edge"),
@@ -34,6 +40,14 @@ function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", currentTheme);
   el.iconMoon?.classList.toggle("hidden", currentTheme === "dark");
   el.iconSun?.classList.toggle("hidden", currentTheme !== "dark");
+}
+
+function updateKeyBadge() {
+  const hasKey = Boolean((el.txtApiKey?.value || "").trim());
+  if (el.badgeKeyState) {
+    el.badgeKeyState.textContent = hasKey ? "Đã bật" : "Mặc định";
+    el.badgeKeyState.classList.toggle("active", hasKey);
+  }
 }
 
 function normalizeText(s) {
@@ -71,7 +85,12 @@ function renderState(st) {
 
   if (isRunning) {
     el.transportPill.classList.remove("hidden");
-    el.transportPill.textContent = st.transport === "direct-edge" ? "Trực tiếp" : "Máy chủ";
+    el.transportPill.textContent =
+      st.transport === "byok"
+        ? "Key cá nhân"
+        : st.transport === "direct-edge"
+          ? "Trực tiếp"
+          : "Máy chủ";
   } else {
     el.transportPill.classList.add("hidden");
   }
@@ -88,6 +107,7 @@ function readConfig() {
   const isMulti = voiceRaw === "multi:speakers";
   return {
     backendUrl: BACKEND_URL,
+    userApiKey: (el.txtApiKey?.value || "").trim(),
     targetLang: el.selTargetLang.value || "vi",
     voice: isMulti ? "live:clone" : voiceRaw,
     speakerMode: isMulti ? "multi_speaker" : (voiceRaw.startsWith("gemini:") ? "single_voice" : "auto"),
@@ -102,6 +122,7 @@ function savePrefs() {
   chrome.storage.local.set({
     cabin_ext_prefs: {
       theme: currentTheme,
+      userApiKey: (el.txtApiKey?.value || "").trim(),
       targetLang: el.selTargetLang.value,
       voice: el.selVoice.value,
       origVol: Number(el.rngVol.value),
@@ -116,6 +137,9 @@ async function init() {
   const stored = await chrome.storage.local.get("cabin_ext_prefs");
   const p = stored.cabin_ext_prefs || {};
   applyTheme(p.theme || "light");
+
+  if (p.userApiKey && el.txtApiKey) el.txtApiKey.value = p.userApiKey;
+  updateKeyBadge();
 
   if (p.voice) el.selVoice.value = p.voice;
   if (typeof p.origVol === "number") {
@@ -145,6 +169,47 @@ async function init() {
 el.btnTheme?.addEventListener("click", () => {
   applyTheme(currentTheme === "dark" ? "light" : "dark");
   savePrefs();
+});
+
+el.txtApiKey?.addEventListener("input", () => {
+  updateKeyBadge();
+  savePrefs();
+});
+
+el.btnToggleKey?.addEventListener("click", () => {
+  if (!el.txtApiKey) return;
+  const hidden = el.txtApiKey.type === "password";
+  el.txtApiKey.type = hidden ? "text" : "password";
+  el.btnToggleKey.textContent = hidden ? "Ẩn" : "Hiện";
+});
+
+el.btnOpenAiStudio?.addEventListener("click", () => {
+  chrome.tabs.create({ url: "https://aistudio.google.com/apikey" });
+});
+
+el.btnTestKey?.addEventListener("click", async () => {
+  const key = (el.txtApiKey?.value || "").trim();
+  if (!key) {
+    el.lblKeyStatus.textContent = "Đang để trống — sẽ dùng máy chủ mặc định.";
+    return;
+  }
+  el.btnTestKey.disabled = true;
+  el.lblKeyStatus.textContent = "Đang kiểm tra khóa với Google...";
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite?key=${encodeURIComponent(key)}`
+    );
+    if (res.ok) {
+      el.lblKeyStatus.textContent = "Key hợp lệ — sẵn sàng dịch trực tiếp qua Google (không giới hạn bởi máy chủ chung).";
+      savePrefs();
+    } else {
+      el.lblKeyStatus.textContent = `Key không hợp lệ hoặc bị hạn chế (HTTP ${res.status}). Hãy kiểm tra lại mã AIza...`;
+    }
+  } catch (err) {
+    el.lblKeyStatus.textContent = `Không kết nối được tới Google: ${err.message}`;
+  } finally {
+    el.btnTestKey.disabled = false;
+  }
 });
 
 el.langSearch.addEventListener("input", () => {

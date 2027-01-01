@@ -315,7 +315,7 @@ class MeetingTwoWayActivity : AppCompatActivity() {
         player.adaptivePacingEnabled = saved.adaptivePacingEnabled
         pcmPlayer = player
 
-        if (turnCfg.directEdgeEnabled) {
+        if (turnCfg.hasUserApiKey || turnCfg.directEdgeEnabled) {
             val dc = DirectGeminiLiveClient(
                 onConnected = {
                     runOnUiThread {

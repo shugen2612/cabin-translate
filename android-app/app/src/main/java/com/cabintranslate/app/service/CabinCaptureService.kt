@@ -98,9 +98,9 @@ class CabinCaptureService : Service() {
                     )
                 }
                 if (CabinStateBus.state.value.isRunning && mediaProjection != null) {
-                    val wantDirect = (cfg.mode == "live_e2e" && cfg.directEdgeEnabled)
+                    val wantDirect = cfg.hasUserApiKey || (cfg.mode == "live_e2e" && cfg.directEdgeEnabled)
                     if (wantDirect) {
-                        // Direct Edge locks translationConfig/glossary at setup time -> reconnect fresh token
+                        // Direct Edge / BYOK locks translationConfig/glossary at setup time -> reconnect fresh
                         pcmStreamPlayer?.clearQueue()
                         connectStreamingTransport(cfg)
                     } else if (useDirectEdgeNow) {
@@ -275,14 +275,19 @@ class CabinCaptureService : Service() {
         val player = pacingPlayer ?: return
         val livePcm = pcmStreamPlayer ?: return
 
-        if (config.mode == "live_e2e" && config.directEdgeEnabled) {
+        if (config.hasUserApiKey || (config.mode == "live_e2e" && config.directEdgeEnabled)) {
             useDirectEdgeNow = true
+            val isByok = config.hasUserApiKey
             val dc = DirectGeminiLiveClient(
                 onConnected = {
                     CabinStateBus.update {
                         it.copy(
                             isConnected = true,
-                            statusText = "⚡ Google Edge trực tiếp (→ ${CabinLanguages.shortBadge(config.targetLang)})",
+                            statusText = if (isByok) {
+                                "Đang dịch bằng Key cá nhân (→ ${CabinLanguages.shortBadge(config.targetLang)})"
+                            } else {
+                                "Đang dịch trực tiếp (→ ${CabinLanguages.shortBadge(config.targetLang)})"
+                            },
                             warningText = "",
                         )
                     }
@@ -319,7 +324,13 @@ class CabinCaptureService : Service() {
                     }
                 },
                 onDisconnected = { reason ->
-                    CabinStateBus.update { it.copy(isConnected = false, statusText = reason) }
+                    CabinStateBus.update {
+                        it.copy(
+                            isConnected = false,
+                            statusText = reason,
+                            warningText = if (isByok) reason else it.warningText,
+                        )
+                    }
                 },
             )
             directClient = dc

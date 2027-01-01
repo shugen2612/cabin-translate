@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Cabin Translate — Dịch Cabin Trực Tiếp",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Dịch trực tiếp video YouTube, Coursera, TED, Udemy sang 78 ngôn ngữ bằng giọng AI có cảm xúc + phụ đề song ngữ nổi ngay trên video.",
   "permissions": [
     "tabCapture",
