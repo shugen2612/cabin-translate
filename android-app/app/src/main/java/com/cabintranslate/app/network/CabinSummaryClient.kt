@@ -18,9 +18,9 @@ import java.util.concurrent.TimeUnit
 object CabinSummaryClient {
 
     private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
@@ -62,7 +62,7 @@ object CabinSummaryClient {
         }
 
         val entriesJson = JSONArray()
-        for (item in entries.takeLast(300)) {
+        for (item in entries.takeLast(3000)) {
             entriesJson.put(
                 JSONObject().apply {
                     put("source", item.sourceText)
@@ -101,16 +101,34 @@ object CabinSummaryClient {
         entries: List<TranscriptItem>,
     ): SummaryResult {
         val tgtName = CabinLanguages.findByCode(config.targetLang).shortName
-        val transcript = entries.takeLast(200).joinToString("\n") { item ->
-            val s = item.sourceText.trim().takeUnless { it.startsWith("(Audio") }.orEmpty()
-            val t = item.targetText.trim()
-            if (s.isNotEmpty() && t.isNotEmpty()) "- [$s] -> $t" else "- ${t.ifEmpty { s }}"
-        }.take(12000)
+        val isLong = entries.size >= 250
+        val usable = entries.takeLast(3000)
+        val transcript = if (usable.size <= 80) {
+            usable.joinToString("\n") { item ->
+                val s = item.sourceText.trim().takeUnless { it.startsWith("(Audio") }.orEmpty()
+                val t = item.targetText.trim()
+                if (s.isNotEmpty() && t.isNotEmpty()) "- [$s] -> $t" else "- ${t.ifEmpty { s }}"
+            }
+        } else {
+            val parts = (usable.size / 200).coerceIn(8, 16)
+            val step = (usable.size + parts - 1) / parts
+            usable.chunked(step).mapIndexed { idx, chunk ->
+                val tgt = chunk.mapNotNull { it.targetText.trim().takeIf { t -> t.isNotEmpty() } }.joinToString(" ")
+                val src = chunk.mapNotNull { it.sourceText.trim().takeIf { s -> s.isNotEmpty() && !s.startsWith("(Audio") } }.joinToString(" ")
+                "=== Phần ${idx + 1} ===\nBản dịch: $tgt\nBản gốc: $src"
+            }.joinToString("\n\n")
+        }.take(180000)
+
+        val bulletGuide = if (isLong) {
+            "6-9 ý chính bao quát toàn bộ nội dung từ đầu đến cuối"
+        } else {
+            "3-5 ý chính súc tích"
+        }
 
         val prompt = """
-            Hãy tóm tắt nội dung phụ đề video sau bằng $tgtName và trích xuất 3-6 từ vựng/thuật ngữ đáng chú ý.
+            Hãy tóm tắt toàn bộ nội dung phụ đề video sau (${usable.size} đoạn) bằng $tgtName ($bulletGuide) và trích xuất 5-8 từ vựng/thuật ngữ đáng chú ý.
             Trả về DUY NHẤT một JSON hợp lệ theo đúng mẫu:
-            {"title":"Tiêu đề ngắn gọn","summary_points":["Ý chính 1","Ý chính 2","Ý chính 3"],"vocabulary":[{"term":"thuật ngữ","meaning":"nghĩa ngắn","note":"ghi chú ngữ cảnh"}]}
+            {"title":"Tiêu đề bao quát ngắn gọn","summary_points":["Ý chính 1","Ý chính 2","Ý chính 3"],"vocabulary":[{"term":"thuật ngữ","meaning":"nghĩa ngắn","note":"ghi chú ngữ cảnh"}]}
 
             Phụ đề:
             $transcript

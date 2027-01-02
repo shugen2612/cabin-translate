@@ -208,6 +208,7 @@ function buildClientLiveSetup(targetLang, voice, speakerMode, glossary) {
       systemInstruction: { parts: [{ text: sysInst }] },
       inputAudioTranscription: {},
       outputAudioTranscription: {},
+      contextWindowCompression: { slidingWindow: {} },
       generationConfig: genCfg,
     },
   };

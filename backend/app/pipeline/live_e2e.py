@@ -258,6 +258,9 @@ class GeminiLiveTranslateSession:
             ),
             system_instruction=sys_inst,
             speech_config=speech_cfg,
+            context_window_compression=types.ContextWindowCompressionConfig(
+                sliding_window=types.SlidingWindow(),
+            ),
             input_audio_transcription=types.AudioTranscriptionConfig(),
             output_audio_transcription=types.AudioTranscriptionConfig(),
         )

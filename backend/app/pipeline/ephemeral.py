@@ -63,7 +63,7 @@ def _create_ephemeral_token_sync(
     voice: str,
     glossary: str,
     speaker_mode: str,
-    ttl_minutes: int = 30,
+    ttl_minutes: int = 60,
 ) -> EphemeralTokenResponse:
     from google import genai
 
@@ -91,6 +91,7 @@ def _create_ephemeral_token_sync(
         "response_modalities": ["AUDIO"],
         "input_audio_transcription": {},
         "output_audio_transcription": {},
+        "context_window_compression": {"sliding_window": {}},
         "system_instruction": sys_inst,
         "translation_config": {
             "target_language_code": tgt_code,
@@ -146,6 +147,7 @@ def _create_ephemeral_token_sync(
             },
             "inputAudioTranscription": {},
             "outputAudioTranscription": {},
+            "contextWindowCompression": {"slidingWindow": {}},
             "generationConfig": gen_cfg,
         }
     }

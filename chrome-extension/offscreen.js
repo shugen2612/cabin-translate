@@ -44,6 +44,7 @@ function buildClientLiveSetup(config) {
       systemInstruction: { parts: [{ text: sysInst }] },
       inputAudioTranscription: {},
       outputAudioTranscription: {},
+      contextWindowCompression: { slidingWindow: {} },
       generationConfig: genCfg,
     },
   };

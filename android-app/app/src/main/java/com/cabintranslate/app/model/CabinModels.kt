@@ -195,7 +195,7 @@ object CabinPrefs {
 
 object CabinHistoryStore {
     private const val FILE_NAME = "cabin_transcript_history.json"
-    private const val MAX_ITEMS = 300
+    private const val MAX_ITEMS = 3000
 
     private val lock = Any()
     private var loaded = false

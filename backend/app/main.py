@@ -251,7 +251,7 @@ async def summarize_endpoint(req: SummarizeRequest, request: Request):
     _check_rate_limit(_summarize_hits, client_ip, SUMMARIZE_RATE_LIMIT)
     if not req.entries:
         raise HTTPException(status_code=400, detail="Chưa có dữ liệu phụ đề nào để tóm tắt.")
-    trimmed = req.entries[-500:]
+    trimmed = req.entries[-10000:]
     return await summarize_session(
         entries=trimmed,
         source_lang=req.source_lang,

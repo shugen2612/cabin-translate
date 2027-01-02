@@ -107,6 +107,10 @@ class DirectGeminiLiveClient(
                     )
                     put("inputAudioTranscription", JSONObject())
                     put("outputAudioTranscription", JSONObject())
+                    put(
+                        "contextWindowCompression",
+                        JSONObject().put("slidingWindow", JSONObject())
+                    )
                     put("generationConfig", genCfg)
                 }
             )
